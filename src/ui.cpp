@@ -229,7 +229,7 @@ void EnsureRowUI(std::size_t count) {
     while (gRowUIs.size() < count) {
         TableRowUI ui;
         auto* rowLayout = BSML::Lite::CreateHorizontalLayoutGroup(gContentTransform);
-        auto* rowObject = rowLayout->get_gameObject();
+        UnityEngine::GameObject* rowObject = rowLayout->get_gameObject();
         ui.rowObject = rowObject;
         rowLayout->set_childControlWidth(true);
         rowLayout->set_childControlHeight(true);
