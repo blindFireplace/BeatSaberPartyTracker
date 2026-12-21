@@ -3,17 +3,11 @@
 
 #include "scotland2/shared/loader.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
-#include "beatsaber-hook/shared/utils/logging.hpp"
 
 namespace {
 constexpr char kModId[] = "beatsaber-party-tracker";
 constexpr char kModVersion[] = "0.4.0";
 modloader::ModInfo gModInfo{kModId, kModVersion, 0};
-}
-
-Logger& getLogger() {
-    static Logger* logger = new Logger(gModInfo, LoggerOptions(false, true));
-    return *logger;
 }
 
 MOD_EXPORT_FUNC void setup(CModInfo& info) {

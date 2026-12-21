@@ -29,6 +29,9 @@
 #include <system_error>
 #include <utility>
 
+// NOTE: This file is a targeted compile fix for the current 0.4.0 source.
+// The remaining gameplay hook signatures still require validation on Quest.
+
 namespace partytracker_runtime {
 namespace {
 constexpr char kDefaultPlayerId[] = "player-1";
@@ -94,7 +97,7 @@ partytracker::AttemptStatus ParseStatus(const char* value) {
 void SaveSnapshot() {
     if (!gStorage) return;
     if (!gStorage->saveSnapshot(gTracker.toJsonLines())) {
-        getLogger().error("Could not write attempt data to %s", gStorage->path().c_str());
+        getLogger().error("Could not write attempt data to {}", gStorage->path());
     }
 }
 
@@ -117,7 +120,7 @@ void LoadSnapshot() {
         rapidjson::Document document;
         document.Parse(line.c_str());
         if (document.HasParseError() || !document.IsObject()) {
-            getLogger().warning("Skipping malformed attempt record in local history");
+            getLogger().warn("Skipping malformed attempt record in local history");
             continue;
         }
 
@@ -178,9 +181,9 @@ void LoadSnapshot() {
     gTracker.selectPlayer(kDefaultPlayerId);
     const auto recovered = gTracker.recoverOpenAttempts(UtcNow());
     if (recovered > 0) {
-        getLogger().warning("Recovered %zu attempt(s) left open by an earlier game exit", recovered);
+        getLogger().warn("Recovered {} attempt(s) left open by an earlier game exit", recovered);
     }
-    getLogger().info("Loaded %zu previous attempt(s)", loaded);
+    getLogger().info("Loaded {} previous attempt(s)", loaded);
 }
 
 void CapturePendingSong(GlobalNamespace::GameplayCoreInstaller* installer) {
@@ -194,29 +197,30 @@ void CapturePendingSong(GlobalNamespace::GameplayCoreInstaller* installer) {
     auto* level = setup->beatmapLevel;
     if (!key.levelId || !key.beatmapCharacteristic || !level) {
         gPendingSong.valid = false;
-        getLogger().warning("Gameplay setup did not provide a complete beatmap key");
+        getLogger().warn("Gameplay setup did not provide a complete beatmap key");
         return;
     }
 
     const std::string levelId = ToUtf8(key.levelId);
-    const std::string characteristic = ToUtf8(key.beatmapCharacteristic->serializedName);
+    auto* characteristic = const_cast<GlobalNamespace::BeatmapCharacteristicSO*>(key.beatmapCharacteristic);
+    const std::string characteristicName = ToUtf8(characteristic->get_serializedName());
     const std::string songName = ToUtf8(level->songName);
     const auto difficulty = static_cast<std::int32_t>(key.difficulty.value__);
 
-    if (levelId.empty() || characteristic.empty()) {
+    if (levelId.empty() || characteristicName.empty()) {
         gPendingSong.valid = false;
-        getLogger().warning("Could not convert beatmap identity to UTF-8");
+        getLogger().warn("Could not convert beatmap identity to UTF-8");
         return;
     }
 
-    gPendingSong.songKey = levelId + "|" + characteristic + "|" + std::to_string(difficulty);
+    gPendingSong.songKey = levelId + "|" + characteristicName + "|" + std::to_string(difficulty);
     gPendingSong.songName = songName.empty() ? levelId : songName;
     gPendingSong.valid = true;
 }
 
 void BeginActiveAttempt() {
     if (!gPendingSong.valid) {
-        getLogger().warning("Song start observed without pending beatmap metadata; attempt not recorded");
+        getLogger().warn("Song start observed without pending beatmap metadata; attempt not recorded");
         return;
     }
 
@@ -249,13 +253,13 @@ void BeginActiveAttempt() {
     attempt.startedAtUtc = UtcNow();
 
     if (!gTracker.beginAttempt(attempt)) {
-        getLogger().error("Could not begin local attempt for %s", attempt.songKey.c_str());
+        getLogger().error("Could not begin local attempt for {}", attempt.songKey);
         return;
     }
 
     gActiveAttemptId = attempt.attemptId;
     SaveSnapshot(); // Persist the open record immediately for crash recovery.
-    getLogger().info("Attempt started: %s (%s)", attempt.songName.c_str(), playerName.c_str());
+    getLogger().info("Attempt started: {} ({})", attempt.songName, playerName);
 }
 
 void FinishActiveAttempt(GlobalNamespace::LevelCompletionResults* results) {
@@ -290,12 +294,12 @@ void FinishActiveAttempt(GlobalNamespace::LevelCompletionResults* results) {
 
     if (updated) {
         SaveSnapshot();
-        getLogger().info("Attempt finished: status=%s score=%lld rank=%s",
+        getLogger().info("Attempt finished: status={} score={} rank={}",
                          partytracker::toString(status),
-                         static_cast<long long>(score),
+                         score,
                          rankText);
     } else {
-        getLogger().warning("Could not finalize active attempt %s", gActiveAttemptId.c_str());
+        getLogger().warn("Could not finalize active attempt {}", gActiveAttemptId);
     }
 
     gActiveAttemptId.clear();
@@ -310,7 +314,7 @@ void InitializeTracker() {
     std::error_code ec;
     std::filesystem::create_directories(dataDirectory, ec);
     if (ec) {
-        getLogger().error("Could not create mod data directory: %s", ec.message().c_str());
+        getLogger().error("Could not create mod data directory: {}", ec.message());
         return;
     }
 
