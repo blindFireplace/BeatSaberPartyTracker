@@ -146,7 +146,7 @@ void SelectSongInMenu(const std::string& songKey) {
     }
 
     auto* model = models[0];
-    auto* level = model->GetBeatmapLevel(il2cpp_utils::newcsstr(levelId), false);
+    auto* level = model->GetBeatmapLevel(il2cpp_utils::newcsstr(levelId));
     auto* pack = model->GetLevelPackForLevelId(il2cpp_utils::newcsstr(levelId));
     if (!level || !pack) {
         getLogger().warn("Cannot select song {}: level or pack not found", levelId);
