@@ -6,7 +6,7 @@
   "info": {
     "name": "Beat Saber Party Tracker",
     "id": "beatsaber-party-tracker",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "url": "https://github.com/blindFireplace/BeatSaberPartyTracker",
     "additionalData": {
       "overrideSoName": "libbeatsaber-party-tracker.so",

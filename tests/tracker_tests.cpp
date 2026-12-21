@@ -55,6 +55,10 @@ int main() {
     std::ifstream in(path, std::ios::binary);
     const std::string saved((std::istreambuf_iterator<char>(in)), {});
     assert(saved == jsonl);
+
+    std::string loaded;
+    assert(storage.loadSnapshot(loaded));
+    assert(loaded == jsonl);
     std::remove(path.c_str());
 
     std::cout << "All tracker core tests passed\n";
