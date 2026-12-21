@@ -17,8 +17,10 @@ file(GLOB_RECURSE CPP_SOURCES CONFIGURE_DEPENDS "${SOURCE_DIR}/*.cpp")
 
 add_library(${PROJECT_NAME} SHARED ${CPP_SOURCES})
 
-# QPM's generated extern.cmake applies dependency settings to PROJECT_NAME.
-# Include it only after the target exists and PROJECT_NAME is defined.
+# QPM's generated extern.cmake applies dependency settings to this target
+# through the COMPILE_ID variable. It must be set before extern.cmake is included.
+set(COMPILE_ID ${PROJECT_NAME})
+
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/qpm.cmake)
 include("${CMAKE_CURRENT_SOURCE_DIR}/extern.cmake")
 
