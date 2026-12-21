@@ -1,0 +1,41 @@
+name: Quest ARM64 build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quest-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # This action installs the legacy QPM CLI expected by qpm.json,
+      # restores dependencies, and resolves the NDK configured in qpm.json.
+      - name: Restore QPM dependencies
+        uses: Fernthedev/qpm-action@v1
+        with:
+          workflow_token: ${{ secrets.GITHUB_TOKEN }}
+          qpm_version: 'version@^1.0.0'
+          restore: true
+          cache: true
+          resolve_ndk: true
+
+      - name: Configure ARM64 build
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile
+        run: cmake --build build --parallel 2
+
+      - name: Upload native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: beatsaber-party-tracker-arm64
+          path: build/libbeatsaber-party-tracker.so
+          if-no-files-found: error
