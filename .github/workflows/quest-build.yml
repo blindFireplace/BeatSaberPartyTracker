@@ -27,6 +27,16 @@ jobs:
           cache: true
           resolve_ndk: true
 
+      - name: Debug generated extern.cmake
+        run: |
+          echo "===== extern.cmake ====="
+          if [ -f extern.cmake ]; then
+            cat extern.cmake
+          else
+            echo "extern.cmake not found"
+          fi
+          echo "===== end extern.cmake ====="
+
       - name: Configure ARM64 build
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
