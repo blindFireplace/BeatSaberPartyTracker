@@ -5,7 +5,7 @@
 #include "main.hpp"
 
 #include "bsml/shared/BSML.hpp"
-#include "BSML/Components/ExternalComponents.hpp"
+#include "bsml/shared/BSML/Components/ExternalComponents.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
 #include "TMPro/FontStyles.hpp"
 #include "UnityEngine/Color.hpp"
