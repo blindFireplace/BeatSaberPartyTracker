@@ -1,19 +1,28 @@
-cmake_minimum_required(VERSION 3.16)
-project(BeatSaberPartyTrackerCore VERSION 0.2.0 LANGUAGES CXX)
-set(CMAKE_CXX_STANDARD 17)
+cmake_minimum_required(VERSION 3.22)
+
+# QPM supplies the Android toolchain and dependency include/link settings.
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_library(party_tracker_core STATIC
-    src/tracker.cpp
-    src/jsonl_storage.cpp
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/utils.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/qpm.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/targets/quest.cmake)
+
+project(beatsaber-party-tracker VERSION 0.3.0)
+
+set(SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
+set(INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+file(GLOB_RECURSE CPP_SOURCES CONFIGURE_DEPENDS "${SOURCE_DIR}/*.cpp")
+
+add_library(${PROJECT_NAME} SHARED ${CPP_SOURCES})
+
+target_include_directories(${PROJECT_NAME} PRIVATE
+    "${INCLUDE_DIR}"
+    "${SHARED_DIR}"
 )
-target_include_directories(party_tracker_core PUBLIC include)
-target_compile_options(party_tracker_core PRIVATE -Wall -Wextra -Wpedantic)
 
-include(CTest)
-if(BUILD_TESTING)
-    add_executable(tracker_tests tests/tracker_tests.cpp)
-    target_link_libraries(tracker_tests PRIVATE party_tracker_core)
-    add_test(NAME tracker_tests COMMAND tracker_tests)
-endif()
+target_link_libraries(${PROJECT_NAME} PRIVATE log)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strip.cmake)

@@ -1,0 +1,26 @@
+include_guard()
+
+if(NOT DEFINED CMAKE_ANDROID_NDK)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ndkpath.txt")
+        file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/ndkpath.txt" CMAKE_ANDROID_NDK)
+    elseif(DEFINED ENV{ANDROID_NDK_HOME})
+        set(CMAKE_ANDROID_NDK "$ENV{ANDROID_NDK_HOME}")
+    elseif(DEFINED ENV{ANDROID_NDK_LATEST_HOME})
+        set(CMAKE_ANDROID_NDK "$ENV{ANDROID_NDK_LATEST_HOME}")
+    endif()
+endif()
+
+if(NOT DEFINED CMAKE_ANDROID_NDK)
+    message(FATAL_ERROR "Android NDK not found. QPM should provision it; otherwise set ANDROID_NDK_HOME.")
+endif()
+
+file(TO_CMAKE_PATH "${CMAKE_ANDROID_NDK}" CMAKE_ANDROID_NDK)
+if(CMAKE_ANDROID_NDK MATCHES " ")
+    message(FATAL_ERROR "Android NDK path must not contain spaces.")
+endif()
+
+set(ANDROID_PLATFORM 24)
+set(ANDROID_ABI arm64-v8a)
+set(ANDROID_STL c++_static)
+set(ANDROID_USE_LEGACY_TOOLCHAIN_FILE OFF)
+set(CMAKE_TOOLCHAIN_FILE "${CMAKE_ANDROID_NDK}/build/cmake/android.toolchain.cmake")
