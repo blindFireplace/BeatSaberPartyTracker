@@ -16,9 +16,11 @@
 #include "GlobalNamespace/GameSongController.hpp"
 #include "GlobalNamespace/LevelCompletionResults.hpp"
 #include "GlobalNamespace/RankModel.hpp"
+#include "GlobalNamespace/ScoreModel.hpp"
 #include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <ctime>
 #include <cstdint>
 #include <filesystem>
@@ -45,6 +47,7 @@ struct PendingSong {
     bool valid{false};
     std::string songKey;
     std::string songName;
+    std::int64_t maxPossibleScore{0};
 };
 PendingSong gPendingSong;
 
@@ -189,10 +192,26 @@ void LoadSnapshot() {
 void CapturePendingSong(GlobalNamespace::GameplayCoreInstaller* installer) {
     if (!installer || !installer->_sceneSetupData) {
         gPendingSong.valid = false;
+        gPendingSong.maxPossibleScore = 0;
         return;
     }
 
     auto* setup = installer->_sceneSetupData;
+    gPendingSong.maxPossibleScore = 0;
+
+    // Accuracy is the multiplied score divided by the beatmap's maximum
+    // multiplied score. Calculate the denominator from the transformed map
+    // used by the active gameplay session.
+    if (setup->transformedBeatmapData) {
+        const auto maxScore =
+            GlobalNamespace::ScoreModel::ComputeMaxMultipliedScoreForBeatmap(
+                setup->transformedBeatmapData
+            );
+        if (maxScore > 0) {
+            gPendingSong.maxPossibleScore = static_cast<std::int64_t>(maxScore);
+        }
+    }
+
     const auto key = setup->beatmapKey;
     auto* level = setup->beatmapLevel;
     if (!key.levelId || !key.beatmapCharacteristic || !level) {
@@ -216,6 +235,11 @@ void CapturePendingSong(GlobalNamespace::GameplayCoreInstaller* installer) {
     gPendingSong.songKey = levelId + "|" + characteristicName + "|" + std::to_string(difficulty);
     gPendingSong.songName = songName.empty() ? levelId : songName;
     gPendingSong.valid = true;
+
+    if (gPendingSong.maxPossibleScore <= 0) {
+        getLogger().warn("Maximum multiplied score unavailable; accuracy will not be recorded for {}",
+                         gPendingSong.songKey);
+    }
 }
 
 void BeginActiveAttempt() {
@@ -281,12 +305,22 @@ void FinishActiveAttempt(GlobalNamespace::LevelCompletionResults* results) {
     const auto maxCombo = static_cast<std::int32_t>(results->maxCombo);
     const auto fullCombo = results->fullCombo;
 
+    std::optional<double> accuracy;
+    if (gPendingSong.maxPossibleScore > 0) {
+        const double calculated =
+            (static_cast<double>(results->multipliedScore) /
+             static_cast<double>(gPendingSong.maxPossibleScore)) * 100.0;
+        if (std::isfinite(calculated) && calculated >= 0.0) {
+            accuracy = calculated;
+        }
+    }
+
     const bool updated = gTracker.finishAttempt(
         gActiveAttemptId,
         status,
         UtcNow(),
         score,
-        std::nullopt, // Accuracy needs a verified max-score source; do not estimate it.
+        accuracy,
         maxCombo,
         rank,
         fullCombo
@@ -294,16 +328,25 @@ void FinishActiveAttempt(GlobalNamespace::LevelCompletionResults* results) {
 
     if (updated) {
         SaveSnapshot();
-        getLogger().info("Attempt finished: status={} score={} rank={}",
-                         partytracker::toString(status),
-                         score,
-                         rankText);
+        if (accuracy) {
+            getLogger().info("Attempt finished: status={} score={} rank={} accuracy={:.2f}%",
+                             partytracker::toString(status),
+                             score,
+                             rankText,
+                             *accuracy);
+        } else {
+            getLogger().info("Attempt finished: status={} score={} rank={} accuracy=unavailable",
+                             partytracker::toString(status),
+                             score,
+                             rankText);
+        }
     } else {
         getLogger().warn("Could not finalize active attempt {}", gActiveAttemptId);
     }
 
     gActiveAttemptId.clear();
     gPendingSong.valid = false;
+    gPendingSong.maxPossibleScore = 0;
 }
 } // namespace
 
