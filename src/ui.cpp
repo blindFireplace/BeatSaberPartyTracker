@@ -8,11 +8,14 @@
 #include "bsml/shared/BSML/Components/ExternalComponents.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
 #include "TMPro/FontStyles.hpp"
-#include "UnityEngine/Color.hpp"
 #include "UnityEngine/RectTransform.hpp"
-#include "UnityEngine/UI/Image.hpp"
+#include "UnityEngine/Resources.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/HorizontalOrVerticalLayoutGroup.hpp"
+#include "GlobalNamespace/BeatmapLevelsModel.hpp"
+#include "GlobalNamespace/LevelSelectionFlowCoordinator.hpp"
+#include "GlobalNamespace/LevelSelectionFlowCoordinator_State.hpp"
+#include "GlobalNamespace/SoloFreePlayFlowCoordinator.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,23 +48,25 @@ struct DisplayRow {
     bool fullCombo{false};
 };
 
-constexpr std::size_t kSongMaxChars = 24;
+constexpr std::size_t kSongMaxChars = 19;
 constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 7.0f;
 constexpr float kTableWidth = 108.0f;
 
-// The numeric columns are narrower; the saved width is redistributed to Song
-// and Player. Total table width remains 108 units.
+// Bring Difficulty closer to Song; give the reclaimed width to Player.
+// Total table width remains 108 units.
 constexpr float kColumnWidths[8] = {
-    36.0f, 12.0f, 21.0f, 10.0f, 5.0f, 7.0f, 7.0f, 10.0f
+    29.0f, 9.0f, 31.0f, 10.0f, 5.0f, 7.0f, 7.0f, 10.0f
 };
 
 struct TableRowUI {
     UnityEngine::GameObject* rowObject{nullptr};
-    HMUI::CurvedTextMeshPro* cells[8]{};
+    UnityEngine::UI::Button* songButton{nullptr};
+    HMUI::CurvedTextMeshPro* cells[7]{};
 };
 
 std::vector<TableRowUI> gRowUIs;
+std::vector<std::string> gVisibleSongKeys;
 UnityEngine::Transform* gContentTransform = nullptr;
 UnityEngine::UI::Button* gPlayerButton = nullptr;
 std::size_t gFilterIndex = 0;
@@ -127,6 +132,53 @@ std::string FormatScore(std::int64_t score) {
     return digits;
 }
 
+void SelectSongInMenu(const std::string& songKey) {
+    const auto separator = songKey.find('|');
+    if (separator == std::string::npos || separator == 0) {
+        getLogger().warn("Cannot select song: invalid song key {}", songKey);
+        return;
+    }
+
+    const std::string levelId = songKey.substr(0, separator);
+    auto models = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::BeatmapLevelsModel*>();
+    if (models.size() == 0 || !models[0]) {
+        getLogger().warn("Cannot select song {}: BeatmapLevelsModel not found", levelId);
+        return;
+    }
+
+    auto* model = models[0];
+    auto* preview = model->GetLevelPreviewForLevelId(il2cpp_utils::newcsstr(levelId));
+    auto* pack = model->GetLevelPackForLevelId(il2cpp_utils::newcsstr(levelId));
+    if (!preview || !pack) {
+        getLogger().warn("Cannot select song {}: level or pack not found", levelId);
+        return;
+    }
+
+    auto flows = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::SoloFreePlayFlowCoordinator*>();
+    GlobalNamespace::SoloFreePlayFlowCoordinator* soloFlow = nullptr;
+    for (std::size_t i = 0; i < flows.size(); ++i) {
+        auto* flow = flows[i];
+        if (flow && flow->get_isActiveAndEnabled()) {
+            soloFlow = flow;
+            break;
+        }
+    }
+    if (!soloFlow) {
+        getLogger().warn("Cannot select song {}: SoloFreePlayFlowCoordinator not found", levelId);
+        return;
+    }
+
+    auto* state = GlobalNamespace::LevelSelectionFlowCoordinator::State::New_ctor(pack, preview);
+    if (!state) {
+        getLogger().warn("Cannot select song {}: could not create selection state", levelId);
+        return;
+    }
+
+    // Setup selects the level in the browser; it does not start gameplay.
+    soloFlow->Setup(state);
+    getLogger().info("Selected song in level menu: {}", levelId);
+}
+
 std::vector<DisplayRow> BuildRows() {
     const auto& tracker = partytracker_runtime::GetTracker();
     std::map<std::pair<std::string, std::string>, DisplayRow> grouped;
@@ -189,8 +241,11 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
     std::vector<std::array<std::string, 8>> result;
     const auto rows = BuildRows();
     result.reserve(rows.size());
+    gVisibleSongKeys.clear();
 
     for (const auto& row : rows) {
+        // Hide interrupted/abandoned-only entries (they otherwise appear as 0/0).
+        if (row.wins == 0 && row.fails == 0) continue;
         if (gFilterIndex > 0 &&
             row.playerId != gPlayers[gFilterIndex - 1].first) continue;
 
@@ -219,6 +274,7 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
             !row.hasRecord ? "—" : (row.fullCombo ? "FC" : std::to_string(row.combo)),
             std::to_string(row.wins) + "/" + std::to_string(row.fails)
         });
+        gVisibleSongKeys.push_back(row.songKey);
     }
     return result;
 }
@@ -234,6 +290,7 @@ void SetPreferredSize(UnityEngine::GameObject* object, float width, float height
 
 void EnsureRowUI(std::size_t count) {
     while (gRowUIs.size() < count) {
+        const std::size_t rowIndex = gRowUIs.size();
         TableRowUI ui;
         auto* rowLayout = BSML::Lite::CreateHorizontalLayoutGroup(gContentTransform);
         UnityEngine::GameObject* rowObject = rowLayout->get_gameObject();
@@ -245,7 +302,17 @@ void EnsureRowUI(std::size_t count) {
         rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
         SetPreferredSize(rowObject, kTableWidth, kRowHeight);
 
-        for (std::size_t col = 0; col < 8; ++col) {
+        ui.songButton = BSML::Lite::CreateUIButton(
+            rowLayout->get_transform(),
+            "",
+            UnityEngine::Vector2{0.0f, 0.0f},
+            UnityEngine::Vector2{kColumnWidths[0], kRowHeight},
+            [rowIndex]() {
+                if (rowIndex < gVisibleSongKeys.size())
+                    SelectSongInMenu(gVisibleSongKeys[rowIndex]);
+            }
+        );
+        for (std::size_t col = 1; col < 8; ++col) {
             auto* text = BSML::Lite::CreateText(
                 rowLayout->get_transform(),
                 "",
@@ -254,7 +321,7 @@ void EnsureRowUI(std::size_t count) {
                 UnityEngine::Vector2{0.0f, 0.0f},
                 UnityEngine::Vector2{0.0f, 0.0f}
             );
-            ui.cells[col] = text;
+            ui.cells[col - 1] = text;
             SetPreferredSize(text->get_gameObject(), kColumnWidths[col], kRowHeight);
         }
 
@@ -271,23 +338,32 @@ void RefreshTable() {
         auto& ui = gRowUIs[i];
         if (ui.rowObject) ui.rowObject->SetActive(visible);
         if (!visible) continue;
-        for (std::size_t col = 0; col < 8; ++col) {
-            ui.cells[col]->set_text(il2cpp_utils::newcsstr(rows[i][col]));
+
+        if (ui.songButton) {
+            BSML::Lite::SetButtonText(ui.songButton, il2cpp_utils::newcsstr(rows[i][0]));
+            ui.songButton->set_interactable(true);
+        }
+        for (std::size_t col = 1; col < 8; ++col) {
+            ui.cells[col - 1]->set_text(il2cpp_utils::newcsstr(rows[i][col]));
         }
     }
 
     if (rows.empty() && gRowUIs.empty()) {
         EnsureRowUI(1);
         auto& ui = gRowUIs[0];
-        ui.cells[0]->set_text(il2cpp_utils::newcsstr("No attempts recorded"));
-        for (std::size_t col = 1; col < 8; ++col)
-            ui.cells[col]->set_text(il2cpp_utils::newcsstr(""));
+        if (ui.songButton) {
+            BSML::Lite::SetButtonText(ui.songButton, il2cpp_utils::newcsstr("No attempts recorded"));
+            ui.songButton->set_interactable(false);
+        }
+        for (auto* cell : ui.cells) cell->set_text(il2cpp_utils::newcsstr(""));
     } else if (rows.empty() && !gRowUIs.empty()) {
         auto& ui = gRowUIs[0];
         ui.rowObject->SetActive(true);
-        ui.cells[0]->set_text(il2cpp_utils::newcsstr("No attempts recorded"));
-        for (std::size_t col = 1; col < 8; ++col)
-            ui.cells[col]->set_text(il2cpp_utils::newcsstr(""));
+        if (ui.songButton) {
+            BSML::Lite::SetButtonText(ui.songButton, il2cpp_utils::newcsstr("No attempts recorded"));
+            ui.songButton->set_interactable(false);
+        }
+        for (auto* cell : ui.cells) cell->set_text(il2cpp_utils::newcsstr(""));
     }
 
     if (gPlayerButton) BSML::Lite::SetButtonText(gPlayerButton,
@@ -309,6 +385,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
     gPlayers = partytracker_runtime::GetTracker().players();
     gFilterIndex = 0;
     gRowUIs.clear();
+    gVisibleSongKeys.clear();
 
     auto* container = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
 
