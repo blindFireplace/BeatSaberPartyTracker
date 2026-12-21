@@ -1,13 +1,32 @@
-# Исправление v0.3.4 — переменная COMPILE_ID
+# Исправление v0.3.5 — разделение Quest-сборки и Core tests
 
-В сгенерированном QPM-файле `extern.cmake` все настройки зависимостей применяются к цели `${COMPILE_ID}`. В предыдущем `CMakeLists.txt` переменная не задавалась, поэтому CMake получал пустое имя цели и воспринимал `PRIVATE`/`SYSTEM` как имя target.
+## Почему Core tests падали
 
-## Что заменить
+В последнем логе Core tests выполняли обычный `cmake -S . -B build`, но корневой
+`CMakeLists.txt` безусловно подключал Quest/Android toolchain и требовал
+`extern.cmake`. В job Core tests QPM restore не запускался, поэтому configure
+завершался ошибкой до компиляции и запуска тестов.
 
-Заменить в корне репозитория файл `CMakeLists.txt` на файл из архива.
+## Что изменено
 
-Никакие другие файлы и workflow менять не нужно. Шаг `qpm restore` должен оставаться перед запуском CMake.
+- По умолчанию `BUILD_QUEST_MOD=OFF`: CMake собирает только переносимое ядро
+  (`tracker.cpp`, `jsonl_storage.cpp`) и `tracker_tests`.
+- Quest toolchain, QPM и `extern.cmake` подключаются только при
+  `BUILD_QUEST_MOD=ON`.
+- В Quest workflow добавлен флаг `-DBUILD_QUEST_MOD=ON`.
+- Сохранено назначение `COMPILE_ID`: имя цели задаётся до подключения
+  сгенерированного `extern.cmake`.
 
-## Что ожидаем
+## Что загрузить на GitHub
 
-При следующем запуске ошибка `Cannot specify ... for target "PRIVATE"/"SYSTEM"` должна исчезнуть. Это ещё не подтверждает успешную компиляцию или готовность QMOD: после configure могут обнаружиться следующие ошибки компиляции или упаковки.
+1. Заменить корневой `CMakeLists.txt`.
+2. Заменить `.github/workflows/quest-build.yml`.
+3. Workflow Core tests оставить без изменений: его обычная команда
+   `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` теперь выбирает host-сборку.
+4. Запустить оба workflow.
+
+## Важно
+
+Этот патч исправляет конфигурацию двух CI-задач. Успешный Quest ARM64 build
+пока подтверждает только сборку нативной библиотеки. Это ещё не готовый QMOD
+и не подтверждение работы игрового UI/хуков на Quest.

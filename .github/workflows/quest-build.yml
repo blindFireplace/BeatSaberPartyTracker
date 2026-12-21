@@ -14,10 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      # This action installs the legacy QPM CLI expected by qpm.json,
-      # restores dependencies, and resolves the NDK configured in qpm.json.
       - name: Restore QPM dependencies
         uses: Fernthedev/qpm-action@v1
         with:
@@ -27,18 +25,8 @@ jobs:
           cache: true
           resolve_ndk: true
 
-      - name: Debug generated extern.cmake
-        run: |
-          echo "===== extern.cmake ====="
-          if [ -f extern.cmake ]; then
-            cat extern.cmake
-          else
-            echo "extern.cmake not found"
-          fi
-          echo "===== end extern.cmake ====="
-
-      - name: Configure ARM64 build
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Configure Quest ARM64 build
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_QUEST_MOD=ON
 
       - name: Compile
         run: cmake --build build --parallel 2
