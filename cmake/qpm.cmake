@@ -13,7 +13,5 @@ string(JSON SHARED_DIR_NAME GET "${PACKAGE_JSON}" sharedDir)
 set(EXTERN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/${EXTERN_DIR_NAME}")
 set(SHARED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/${SHARED_DIR_NAME}")
 
-cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _setup_qpm_project)
-function(_setup_qpm_project)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/extern.cmake")
-endfunction()
+# Do not defer inclusion of extern.cmake: QPM's generated file configures
+# the project target, which must already exist when the file is included.
