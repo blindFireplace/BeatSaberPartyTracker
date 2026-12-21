@@ -1,9 +1,11 @@
 #include "main.hpp"
 #include "gameplay_hooks.hpp"
+#include "ui.hpp"
 
 #include "scotland2/shared/loader.hpp"
 #include "scotland2/shared/modloader.h"
 #include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
+#include "bsml/shared/BSML.hpp"
 
 namespace {
 constexpr char kModId[] = "beatsaber-party-tracker";
@@ -16,8 +18,6 @@ MOD_EXPORT_FUNC void setup(CModInfo& info) {
 }
 
 MOD_EXPORT_FUNC void load() {
-    // beatsaber-hook's IL2CPP helpers and codegen methods must not be used
-    // until il2cpp_init has completed; Scotland2 calls load after that point.
     il2cpp_functions::Init();
 
     getLogger().info("Initializing local attempt tracker");
@@ -26,5 +26,7 @@ MOD_EXPORT_FUNC void load() {
 }
 
 MOD_EXPORT_FUNC void late_load() {
-    getLogger().info("Party Tracker late_load reached");
+    BSML::Init();
+    partytracker_ui::RegisterGameplaySetupTab();
+    getLogger().info("Party Tracker gameplay setup tab registered");
 }

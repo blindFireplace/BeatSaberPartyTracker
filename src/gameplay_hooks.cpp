@@ -367,4 +367,8 @@ void InstallGameplayHooks() {
     getLogger().info("Gameplay hooks installed");
 }
 
+const partytracker::Tracker& GetTracker() noexcept {
+    return gTracker;
+}
+
 } // namespace partytracker_runtime
