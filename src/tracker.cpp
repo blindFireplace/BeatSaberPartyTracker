@@ -1,5 +1,4 @@
 #include "tracker.hpp"
-
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -18,24 +17,19 @@ std::string escapeJson(const std::string& value) {
             case '\r': out << "\\r"; break;
             case '\t': out << "\\t"; break;
             default:
-                if (c < 0x20) {
-                    out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
-                        << static_cast<int>(c) << std::dec;
-                } else out << static_cast<char>(c);
+                if (c < 0x20) out << "\\u" << std::hex << std::setw(4)
+                                  << std::setfill('0') << static_cast<int>(c) << std::dec;
+                else out << static_cast<char>(c);
         }
     }
     return out.str();
 }
-
 template <typename T>
 void writeOptional(std::ostringstream& out, const std::optional<T>& value) {
-    if (!value) out << "null";
-    else out << *value;
+    if (!value) out << "null"; else out << *value;
 }
-
 void writeOptionalString(std::ostringstream& out, const std::optional<std::string>& value) {
-    if (!value) out << "null";
-    else out << '"' << escapeJson(*value) << '"';
+    if (!value) out << "null"; else out << '"' << escapeJson(*value) << '"';
 }
 } // namespace
 
@@ -56,16 +50,13 @@ bool Tracker::addPlayer(const std::string& id, const std::string& displayName) {
     if (!selectedPlayerId_) selectedPlayerId_ = id;
     return true;
 }
-
 bool Tracker::selectPlayer(const std::string& id) {
     for (const auto& player : players_) {
         if (player.first == id) { selectedPlayerId_ = id; return true; }
     }
     return false;
 }
-
 std::optional<std::string> Tracker::selectedPlayerId() const { return selectedPlayerId_; }
-
 std::vector<std::pair<std::string, std::string>> Tracker::players() const { return players_; }
 
 bool Tracker::beginAttempt(Attempt attempt) {
@@ -75,11 +66,8 @@ bool Tracker::beginAttempt(Attempt attempt) {
     for (const auto& existing : attempts_) if (existing.attemptId == attempt.attemptId) return false;
     attempt.status = AttemptStatus::Interrupted;
     attempt.endedAtUtc.reset();
-    attempt.score.reset();
-    attempt.accuracy.reset();
-    attempt.maxCombo.reset();
-    attempt.rank.reset();
-    attempt.fullCombo.reset();
+    attempt.score.reset(); attempt.accuracy.reset(); attempt.maxCombo.reset();
+    attempt.rank.reset(); attempt.fullCombo.reset();
     attempts_.push_back(std::move(attempt));
     return true;
 }
@@ -96,16 +84,24 @@ bool Tracker::finishAttempt(const std::string& attemptId, AttemptStatus status,
         if (attempt.endedAtUtc) return false;
         attempt.status = status;
         attempt.endedAtUtc = std::move(endedAtUtc);
-        attempt.score = score;
-        attempt.accuracy = accuracy;
-        attempt.maxCombo = maxCombo;
-        attempt.rank = std::move(rank);
-        attempt.fullCombo = fullCombo;
+        attempt.score = score; attempt.accuracy = accuracy; attempt.maxCombo = maxCombo;
+        attempt.rank = std::move(rank); attempt.fullCombo = fullCombo;
         return true;
     }
     return false;
 }
 
+std::size_t Tracker::recoverOpenAttempts(const std::string& recoveredAtUtc) {
+    std::size_t recovered = 0;
+    for (auto& attempt : attempts_) {
+        if (!attempt.endedAtUtc) {
+            attempt.status = AttemptStatus::Interrupted;
+            attempt.endedAtUtc = recoveredAtUtc;
+            ++recovered;
+        }
+    }
+    return recovered;
+}
 const std::vector<Attempt>& Tracker::attempts() const noexcept { return attempts_; }
 
 std::size_t Tracker::countAttempts(const std::string& playerId, const std::string& songKey) const {
@@ -114,7 +110,20 @@ std::size_t Tracker::countAttempts(const std::string& playerId, const std::strin
         if (attempt.playerId == playerId && attempt.songKey == songKey) ++count;
     return count;
 }
-
+SongStats Tracker::songStats(const std::string& playerId, const std::string& songKey) const {
+    SongStats stats;
+    for (const auto& a : attempts_) {
+        if (a.playerId != playerId || a.songKey != songKey) continue;
+        ++stats.attempts;
+        switch (a.status) {
+            case AttemptStatus::Completed: ++stats.completed; break;
+            case AttemptStatus::Failed: ++stats.failed; break;
+            case AttemptStatus::Abandoned: ++stats.abandoned; break;
+            case AttemptStatus::Interrupted: ++stats.interrupted; break;
+        }
+    }
+    return stats;
+}
 std::string Tracker::toJsonLines() const {
     std::ostringstream out;
     for (const auto& a : attempts_) {
@@ -130,15 +139,12 @@ std::string Tracker::toJsonLines() const {
         writeOptional(out, a.score);
         out << ",\"accuracy\":";
         if (a.accuracy) out << std::setprecision(12) << *a.accuracy; else out << "null";
-        out << ",\"maxCombo\":";
-        writeOptional(out, a.maxCombo);
-        out << ",\"rank\":";
-        writeOptionalString(out, a.rank);
+        out << ",\"maxCombo\":"; writeOptional(out, a.maxCombo);
+        out << ",\"rank\":"; writeOptionalString(out, a.rank);
         out << ",\"fullCombo\":";
         if (a.fullCombo) out << (*a.fullCombo ? "true" : "false"); else out << "null";
         out << "}\n";
     }
     return out.str();
 }
-
 } // namespace partytracker

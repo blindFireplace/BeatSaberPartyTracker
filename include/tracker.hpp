@@ -1,18 +1,12 @@
 #pragma once
-
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace partytracker {
-
-enum class AttemptStatus {
-    Completed,
-    Failed,
-    Abandoned,
-    Interrupted
-};
+enum class AttemptStatus { Completed, Failed, Abandoned, Interrupted };
 
 struct Attempt {
     std::string attemptId;
@@ -30,13 +24,20 @@ struct Attempt {
     std::optional<bool> fullCombo;
 };
 
+struct SongStats {
+    std::size_t attempts{0};
+    std::size_t completed{0};
+    std::size_t failed{0};
+    std::size_t abandoned{0};
+    std::size_t interrupted{0};
+};
+
 class Tracker {
 public:
     bool addPlayer(const std::string& id, const std::string& displayName);
     bool selectPlayer(const std::string& id);
     std::optional<std::string> selectedPlayerId() const;
     std::vector<std::pair<std::string, std::string>> players() const;
-
     bool beginAttempt(Attempt attempt);
     bool finishAttempt(const std::string& attemptId, AttemptStatus status,
                        std::optional<std::string> endedAtUtc = std::nullopt,
@@ -45,10 +46,11 @@ public:
                        std::optional<std::int32_t> maxCombo = std::nullopt,
                        std::optional<std::string> rank = std::nullopt,
                        std::optional<bool> fullCombo = std::nullopt);
-
+    // Call during startup to close attempts left open by a game crash/restart.
+    std::size_t recoverOpenAttempts(const std::string& recoveredAtUtc);
     const std::vector<Attempt>& attempts() const noexcept;
-    std::size_t countAttempts(const std::string& playerId,
-                              const std::string& songKey) const;
+    std::size_t countAttempts(const std::string& playerId, const std::string& songKey) const;
+    SongStats songStats(const std::string& playerId, const std::string& songKey) const;
     std::string toJsonLines() const;
 
 private:
@@ -58,5 +60,4 @@ private:
 };
 
 const char* toString(AttemptStatus status) noexcept;
-
 } // namespace partytracker
