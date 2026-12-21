@@ -12,6 +12,7 @@ permissions:
 jobs:
   quest-build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -31,7 +32,42 @@ jobs:
       - name: Compile
         run: cmake --build build --parallel 2
 
-      - name: Upload native library
+      - name: Verify native library
+        run: |
+          test -s build/libbeatsaber-party-tracker.so
+
+      - name: Package QMOD
+        run: qpm qmod zip --skip_build
+
+      - name: Verify QMOD
+        run: |
+          test -s BeatSaberPartyTracker.qmod
+          unzip -t BeatSaberPartyTracker.qmod
+          python3 - <<'PY'
+          import json
+          import zipfile
+
+          path = "BeatSaberPartyTracker.qmod"
+          with zipfile.ZipFile(path) as archive:
+              names = archive.namelist()
+              assert "mod.json" in names, "mod.json is missing"
+              manifest = json.loads(archive.read("mod.json"))
+              binary = "libbeatsaber-party-tracker.so"
+              assert binary in names, f"{binary} is missing from QMOD"
+              assert binary in manifest.get("modFiles", []), \
+                  "Native library is not listed in modFiles"
+
+          print("QMOD archive and manifest verified")
+          PY
+
+      - name: Upload QMOD
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeatSaberPartyTracker-qmod
+          path: BeatSaberPartyTracker.qmod
+          if-no-files-found: error
+
+      - name: Upload native library (diagnostic)
         uses: actions/upload-artifact@v4
         with:
           name: beatsaber-party-tracker-arm64
