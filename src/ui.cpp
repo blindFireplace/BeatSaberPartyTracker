@@ -48,7 +48,6 @@ struct DisplayRow {
 constexpr std::size_t kSongMaxChars = 24;
 constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 7.0f;
-constexpr float kSeparatorHeight = 0.7f;
 constexpr float kTableWidth = 108.0f;
 
 // The numeric columns are narrower; the saved width is redistributed to Song
@@ -60,7 +59,6 @@ constexpr float kColumnWidths[8] = {
 struct TableRowUI {
     UnityEngine::GameObject* rowObject{nullptr};
     HMUI::CurvedTextMeshPro* cells[8]{};
-    UnityEngine::GameObject* separatorObject{nullptr};
 };
 
 std::vector<TableRowUI> gRowUIs;
@@ -234,27 +232,8 @@ void SetPreferredSize(UnityEngine::GameObject* object, float width, float height
     element->set_minHeight(height);
 }
 
-UnityEngine::GameObject* CreateSeparator() {
-    auto* object = UnityEngine::GameObject::New_ctor(
-        il2cpp_utils::newcsstr("PartyTrackerSeparator"));
-    object->get_transform()->SetParent(gContentTransform, false);
-
-    auto* image = object->AddComponent<UnityEngine::UI::Image*>();
-    image->set_color(UnityEngine::Color{0.33f, 0.75f, 0.92f, 0.9f});
-
-    SetPreferredSize(object, kTableWidth, kSeparatorHeight);
-    return object;
-}
-
 void EnsureRowUI(std::size_t count) {
     while (gRowUIs.size() < count) {
-        // A separator is needed only between two rows. Create it immediately
-        // after the previous row, before appending the next row, so the
-        // vertical layout keeps the correct row/separator order.
-        if (!gRowUIs.empty() && !gRowUIs.back().separatorObject) {
-            gRowUIs.back().separatorObject = CreateSeparator();
-        }
-
         TableRowUI ui;
         auto* rowLayout = BSML::Lite::CreateHorizontalLayoutGroup(gContentTransform);
         UnityEngine::GameObject* rowObject = rowLayout->get_gameObject();
@@ -279,7 +258,6 @@ void EnsureRowUI(std::size_t count) {
             SetPreferredSize(text->get_gameObject(), kColumnWidths[col], kRowHeight);
         }
 
-        // The last row has no separator until another row is added.
         gRowUIs.push_back(ui);
     }
 }
@@ -292,8 +270,6 @@ void RefreshTable() {
         const bool visible = i < rows.size();
         auto& ui = gRowUIs[i];
         if (ui.rowObject) ui.rowObject->SetActive(visible);
-        if (ui.separatorObject)
-            ui.separatorObject->SetActive(visible && i + 1 < rows.size());
         if (!visible) continue;
         for (std::size_t col = 0; col < 8; ++col) {
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(rows[i][col]));
@@ -306,14 +282,12 @@ void RefreshTable() {
         ui.cells[0]->set_text(il2cpp_utils::newcsstr("No attempts recorded"));
         for (std::size_t col = 1; col < 8; ++col)
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(""));
-        if (ui.separatorObject) ui.separatorObject->SetActive(false);
     } else if (rows.empty() && !gRowUIs.empty()) {
         auto& ui = gRowUIs[0];
         ui.rowObject->SetActive(true);
         ui.cells[0]->set_text(il2cpp_utils::newcsstr("No attempts recorded"));
         for (std::size_t col = 1; col < 8; ++col)
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(""));
-        if (ui.separatorObject) ui.separatorObject->SetActive(false);
     }
 
     if (gPlayerButton) BSML::Lite::SetButtonText(gPlayerButton,
