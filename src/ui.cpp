@@ -37,7 +37,11 @@ struct DisplayRow {
     bool fullCombo{false};
 };
 
-HMUI::CurvedTextMeshPro* gTableText = nullptr;
+constexpr std::size_t kSongMaxChars = 24;
+constexpr float kFontSize = 2.6f;
+
+// Separate TMP objects keep each column aligned while sharing the scroll container.
+HMUI::CurvedTextMeshPro* gColumns[8]{};
 UnityEngine::UI::Button* gPlayerButton = nullptr;
 std::size_t gFilterIndex = 0;
 std::vector<std::pair<std::string, std::string>> gPlayers;
@@ -75,6 +79,31 @@ void ParseSongKey(const std::string& key, std::string& characteristic, int& diff
     } catch (...) {
         difficulty = -1;
     }
+}
+
+std::string TruncateUtf8(const std::string& value, std::size_t maxChars) {
+    std::size_t chars = 0;
+    std::size_t bytes = 0;
+    while (bytes < value.size() && chars < maxChars) {
+        const unsigned char c = static_cast<unsigned char>(value[bytes]);
+        std::size_t length = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 :
+                             (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
+        if (bytes + length > value.size()) length = 1;
+        bytes += length;
+        ++chars;
+    }
+    if (bytes >= value.size()) return value;
+    return value.substr(0, bytes) + "...";
+}
+
+std::string FormatScore(std::int64_t score) {
+    std::string digits = std::to_string(score);
+    const bool negative = !digits.empty() && digits.front() == '-';
+    const std::size_t first = negative ? 1 : 0;
+    for (std::size_t pos = digits.size(); pos > first + 3; pos -= 3) {
+        digits.insert(pos - 3, " ");
+    }
+    return digits;
 }
 
 std::vector<DisplayRow> BuildRows() {
@@ -129,60 +158,67 @@ std::vector<DisplayRow> BuildRows() {
 }
 
 std::string PlayerFilterLabel() {
-    if (gFilterIndex == 0) return "Игрок: все";
+    if (gFilterIndex == 0) return "Player: All";
     const auto index = gFilterIndex - 1;
-    if (index >= gPlayers.size()) return "Игрок: все";
-    return "Игрок: " + gPlayers[index].second;
+    if (index >= gPlayers.size()) return "Player: All";
+    return "Player: " + gPlayers[index].second;
 }
 
-std::string BuildTableText() {
-    auto rows = BuildRows();
-    std::ostringstream out;
-    out << "ПЕСНЯ | СЛОЖН. | ИГРОК | КОМБО | ОЧКИ | ОЦЕНКА | ТОЧНОСТЬ | ПОПЫТКИ\n";
-    out << "--------------------------------------------------------------------------\n";
-
+std::vector<std::string> BuildColumnTexts() {
+    std::vector<std::string> columns(8);
+    const auto rows = BuildRows();
     std::size_t visible = 0;
+
     for (const auto& row : rows) {
         if (gFilterIndex > 0 &&
             row.playerId != gPlayers[gFilterIndex - 1].first) continue;
 
-        std::string songLabel = row.songName;
+        std::string song = row.songName;
         if (!row.characteristic.empty() &&
             row.characteristic != "Standard" &&
             row.characteristic != "Solo") {
-            songLabel += " [" + row.characteristic + "]";
+            song += " [" + row.characteristic + "]";
         }
+        song = TruncateUtf8(song, kSongMaxChars);
 
-        const std::string combo = !row.hasRecord ? "—" :
-            (row.fullCombo ? "FC" : std::to_string(row.combo));
         const std::string score = row.hasRecord && row.score >= 0
-            ? std::to_string(row.score) : "—";
+            ? FormatScore(row.score) : "—";
         const std::string rank = row.hasRecord && !row.rank.empty()
             ? row.rank : "—";
         std::string accuracy = "—";
         if (row.hasRecord && row.accuracy) {
             std::ostringstream value;
-            value << std::fixed << std::setprecision(2) << *row.accuracy;
+            value << std::fixed << std::setprecision(2) << *row.accuracy << "%";
             accuracy = value.str();
         }
+        const std::string combo = !row.hasRecord ? "—" :
+            (row.fullCombo ? "FC" : std::to_string(row.combo));
 
-        out << songLabel << " | " << DifficultyName(row.difficulty)
-            << " | " << row.playerName
-            << " | " << combo
-            << " | " << score
-            << " | " << rank
-            << " | " << accuracy
-            << " | " << row.wins << "/" << row.fails << "\n";
+        const std::string values[] = {
+            song, DifficultyName(row.difficulty), row.playerName, score,
+            "<color=#FF7043>" + rank + "</color>",
+            "<color=#FF8A50>" + accuracy + "</color>",
+            combo, std::to_string(row.wins) + "/" + std::to_string(row.fails)
+        };
+        for (std::size_t i = 0; i < columns.size(); ++i) {
+            if (visible > 0) columns[i] += "\n";
+            columns[i] += values[i];
+        }
         ++visible;
     }
 
-    if (visible == 0) out << "Пока нет записанных попыток.\n";
-    out << "\nПопытки: успешные/неудачные. Выходы и прерывания не учитываются.";
-    return out.str();
+    if (visible == 0) {
+        columns[0] = "No attempts recorded";
+        columns[7] = "0/0";
+    }
+    return columns;
 }
 
 void RefreshTable() {
-    if (gTableText) gTableText->set_text(il2cpp_utils::newcsstr(BuildTableText()));
+    const auto columns = BuildColumnTexts();
+    for (std::size_t i = 0; i < columns.size(); ++i) {
+        if (gColumns[i]) gColumns[i]->set_text(il2cpp_utils::newcsstr(columns[i]));
+    }
     if (gPlayerButton) BSML::Lite::SetButtonText(gPlayerButton,
         il2cpp_utils::newcsstr(PlayerFilterLabel()));
 }
@@ -212,14 +248,20 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         CyclePlayerFilter
     );
 
-    gTableText = BSML::Lite::CreateText(
-        container->get_transform(),
-        il2cpp_utils::newcsstr(BuildTableText()),
-        TMPro::FontStyles::Normal,
-        2.6f,
-        UnityEngine::Vector2{0.0f, -12.0f},
-        UnityEngine::Vector2{110.0f, 0.0f}
-    );
+    // Fixed column positions and identical line spacing keep values aligned.
+    const float xPositions[8] = {-48.0f, -20.0f, -7.0f, 11.0f, 25.0f, 34.0f, 44.0f, 54.0f};
+    const float widths[8] = {28.0f, 13.0f, 18.0f, 14.0f, 9.0f, 10.0f, 10.0f, 8.0f};
+    const auto columns = BuildColumnTexts();
+    for (std::size_t i = 0; i < 8; ++i) {
+        gColumns[i] = BSML::Lite::CreateText(
+            container->get_transform(),
+            il2cpp_utils::newcsstr(columns[i]),
+            TMPro::FontStyles::Normal,
+            kFontSize,
+            UnityEngine::Vector2{xPositions[i], -12.0f},
+            UnityEngine::Vector2{110.0f - widths[i], 0.0f}
+        );
+    }
 }
 } // namespace
 
