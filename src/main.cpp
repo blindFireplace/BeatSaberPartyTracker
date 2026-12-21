@@ -2,6 +2,7 @@
 #include "gameplay_hooks.hpp"
 
 #include "scotland2/shared/loader.hpp"
+#include "scotland2/shared/modloader.h"
 #include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
 
 namespace {

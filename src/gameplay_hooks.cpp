@@ -202,7 +202,7 @@ void CapturePendingSong(GlobalNamespace::GameplayCoreInstaller* installer) {
     }
 
     const std::string levelId = ToUtf8(key.levelId);
-    auto* characteristic = const_cast<GlobalNamespace::BeatmapCharacteristicSO*>(key.beatmapCharacteristic);
+    auto characteristic = key.beatmapCharacteristic;
     const std::string characteristicName = ToUtf8(characteristic->get_serializedName());
     const std::string songName = ToUtf8(level->songName);
     const auto difficulty = static_cast<std::int32_t>(key.difficulty.value__);
