@@ -1,0 +1,24 @@
+diff --git a/src/main.cpp b/src/main.cpp
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -2,6 +2,7 @@
+ #include "gameplay_hooks.hpp"
+
+ #include "scotland2/shared/loader.hpp"
++#include "scotland2/shared/modloader.h"
+ #include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
+
+ namespace {
+diff --git a/src/gameplay_hooks.cpp b/src/gameplay_hooks.cpp
+--- a/src/gameplay_hooks.cpp
++++ b/src/gameplay_hooks.cpp
+@@ -202,8 +202,8 @@ void CapturePendingSong(GlobalNamespace::GameplayCoreInstaller* installer) {
+     }
+
+     const std::string levelId = ToUtf8(key.levelId);
+-    auto* characteristic = const_cast<GlobalNamespace::BeatmapCharacteristicSO*>(key.beatmapCharacteristic);
+-    const std::string characteristicName = ToUtf8(characteristic->get_serializedName());
++    auto characteristic = key.beatmapCharacteristic;
++    const std::string characteristicName = ToUtf8(characteristic->get_serializedName());
+     const std::string songName = ToUtf8(level->songName);
+     const auto difficulty = static_cast<std::int32_t>(key.difficulty.value__);
