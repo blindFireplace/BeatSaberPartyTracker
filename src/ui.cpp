@@ -7,8 +7,11 @@
 #include "bsml/shared/BSML.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
 #include "TMPro/FontStyles.hpp"
+#include "UnityEngine/UI/LayoutElement.hpp"
+#include "UnityEngine/UI/HorizontalOrVerticalLayoutGroup.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <iomanip>
@@ -16,6 +19,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace partytracker_ui {
@@ -39,9 +43,19 @@ struct DisplayRow {
 
 constexpr std::size_t kSongMaxChars = 24;
 constexpr float kFontSize = 2.6f;
+constexpr float kRowHeight = 7.0f;
+constexpr float kSeparatorHeight = 1.5f;
+constexpr float kSeparatorFontSize = 1.8f;
+constexpr float kColumnWidths[8] = {29.0f, 12.0f, 18.0f, 13.0f, 8.0f, 10.0f, 10.0f, 8.0f};
 
-// Separate TMP objects keep each column aligned while sharing the scroll container.
-HMUI::CurvedTextMeshPro* gColumns[8]{};
+struct TableRowUI {
+    UnityEngine::GameObject* rowObject{nullptr};
+    HMUI::CurvedTextMeshPro* cells[8]{};
+    HMUI::CurvedTextMeshPro* separator{nullptr};
+};
+
+std::vector<TableRowUI> gRowUIs;
+UnityEngine::Transform* gContentTransform = nullptr;
 UnityEngine::UI::Button* gPlayerButton = nullptr;
 std::size_t gFilterIndex = 0;
 std::vector<std::pair<std::string, std::string>> gPlayers;
@@ -164,10 +178,10 @@ std::string PlayerFilterLabel() {
     return "Player: " + gPlayers[index].second;
 }
 
-std::vector<std::string> BuildColumnTexts() {
-    std::vector<std::string> columns(8);
+std::vector<std::array<std::string, 8>> BuildVisibleRows() {
+    std::vector<std::array<std::string, 8>> result;
     const auto rows = BuildRows();
-    std::size_t visible = 0;
+    result.reserve(rows.size());
 
     for (const auto& row : rows) {
         if (gFilterIndex > 0 &&
@@ -181,44 +195,105 @@ std::vector<std::string> BuildColumnTexts() {
         }
         song = TruncateUtf8(song, kSongMaxChars);
 
-        const std::string score = row.hasRecord && row.score >= 0
-            ? FormatScore(row.score) : "—";
-        const std::string rank = row.hasRecord && !row.rank.empty()
-            ? row.rank : "—";
         std::string accuracy = "—";
         if (row.hasRecord && row.accuracy) {
             std::ostringstream value;
             value << std::fixed << std::setprecision(2) << *row.accuracy << "%";
             accuracy = value.str();
         }
-        const std::string combo = !row.hasRecord ? "—" :
-            (row.fullCombo ? "FC" : std::to_string(row.combo));
 
-        const std::string values[] = {
-            song, DifficultyName(row.difficulty), row.playerName, score,
-            "<color=#FF7043>" + rank + "</color>",
+        result.push_back({
+            song,
+            DifficultyName(row.difficulty),
+            row.playerName,
+            row.hasRecord && row.score >= 0 ? FormatScore(row.score) : "—",
+            "<color=#FF7043>" + (row.hasRecord && !row.rank.empty() ? row.rank : "—") + "</color>",
             "<color=#FF8A50>" + accuracy + "</color>",
-            combo, std::to_string(row.wins) + "/" + std::to_string(row.fails)
-        };
-        for (std::size_t i = 0; i < columns.size(); ++i) {
-            if (visible > 0) columns[i] += "\n";
-            columns[i] += values[i];
-        }
-        ++visible;
+            !row.hasRecord ? "—" : (row.fullCombo ? "FC" : std::to_string(row.combo)),
+            std::to_string(row.wins) + "/" + std::to_string(row.fails)
+        });
     }
+    return result;
+}
 
-    if (visible == 0) {
-        columns[0] = "No attempts recorded";
-        columns[7] = "0/0";
+void SetPreferredSize(UnityEngine::GameObject* object, float width, float height) {
+    if (!object) return;
+    auto* element = object->AddComponent<UnityEngine::UI::LayoutElement*>();
+    element->set_preferredWidth(width);
+    element->set_preferredHeight(height);
+    element->set_minWidth(width);
+    element->set_minHeight(height);
+}
+
+void EnsureRowUI(std::size_t count) {
+    while (gRowUIs.size() < count) {
+        TableRowUI ui;
+        auto* rowLayout = BSML::Lite::CreateHorizontalLayoutGroup(gContentTransform);
+        auto* rowObject = rowLayout->get_gameObject();
+        ui.rowObject = rowObject;
+        rowLayout->set_childControlWidth(true);
+        rowLayout->set_childControlHeight(true);
+        rowLayout->set_childForceExpandWidth(false);
+        rowLayout->set_childForceExpandHeight(false);
+        rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
+        SetPreferredSize(rowObject, 108.0f, kRowHeight);
+
+        for (std::size_t col = 0; col < 8; ++col) {
+            auto* text = BSML::Lite::CreateText(
+                rowLayout->get_transform(),
+                "",
+                TMPro::FontStyles::Normal,
+                kFontSize,
+                UnityEngine::Vector2{0.0f, 0.0f},
+                UnityEngine::Vector2{0.0f, 0.0f}
+            );
+            ui.cells[col] = text;
+            SetPreferredSize(text->get_gameObject(), kColumnWidths[col], kRowHeight);
+        }
+
+        ui.separator = BSML::Lite::CreateText(
+            gContentTransform,
+            "<color=#55BFEA>────────────────────────────────────────────────────────────────────────</color>",
+            TMPro::FontStyles::Normal,
+            kSeparatorFontSize,
+            UnityEngine::Vector2{0.0f, 0.0f},
+            UnityEngine::Vector2{0.0f, 0.0f}
+        );
+        ui.separator->set_alignment(TMPro::TextAlignmentOptions::Center);
+        SetPreferredSize(ui.separator->get_gameObject(), 108.0f, kSeparatorHeight);
+        gRowUIs.push_back(ui);
     }
-    return columns;
 }
 
 void RefreshTable() {
-    const auto columns = BuildColumnTexts();
-    for (std::size_t i = 0; i < columns.size(); ++i) {
-        if (gColumns[i]) gColumns[i]->set_text(il2cpp_utils::newcsstr(columns[i]));
+    const auto rows = BuildVisibleRows();
+    EnsureRowUI(rows.size());
+
+    for (std::size_t i = 0; i < gRowUIs.size(); ++i) {
+        const bool visible = i < rows.size();
+        auto& ui = gRowUIs[i];
+        if (ui.rowObject) ui.rowObject->SetActive(visible);
+        if (ui.separator) ui.separator->get_gameObject()->SetActive(visible && i + 1 < rows.size());
+        if (!visible) continue;
+        for (std::size_t col = 0; col < 8; ++col) {
+            ui.cells[col]->set_text(il2cpp_utils::newcsstr(rows[i][col]));
+        }
     }
+
+    if (rows.empty() && gRowUIs.empty()) {
+        EnsureRowUI(1);
+        auto& ui = gRowUIs[0];
+        ui.cells[0]->set_text(il2cpp_utils::newcsstr("No attempts recorded"));
+        for (std::size_t col = 1; col < 8; ++col)
+            ui.cells[col]->set_text(il2cpp_utils::newcsstr(""));
+    } else if (rows.empty() && !gRowUIs.empty()) {
+        auto& ui = gRowUIs[0];
+        ui.rowObject->SetActive(true);
+        ui.cells[0]->set_text(il2cpp_utils::newcsstr("No attempts recorded"));
+        for (std::size_t col = 1; col < 8; ++col)
+            ui.cells[col]->set_text(il2cpp_utils::newcsstr(""));
+    }
+
     if (gPlayerButton) BSML::Lite::SetButtonText(gPlayerButton,
         il2cpp_utils::newcsstr(PlayerFilterLabel()));
 }
@@ -237,8 +312,20 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
 
     gPlayers = partytracker_runtime::GetTracker().players();
     gFilterIndex = 0;
+    gRowUIs.clear();
 
     auto* container = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
+    gContentTransform = container->get_transform();
+
+    auto* layout = container->GetComponent<UnityEngine::UI::HorizontalOrVerticalLayoutGroup*>();
+    if (layout) {
+        layout->set_childControlWidth(true);
+        layout->set_childControlHeight(false);
+        layout->set_childForceExpandWidth(false);
+        layout->set_childForceExpandHeight(false);
+        layout->set_childAlignment(UnityEngine::TextAnchor::UpperLeft);
+    }
+
     gPlayerButton = BSML::Lite::CreateUIButton(
         container->get_transform(),
         il2cpp_utils::newcsstr(PlayerFilterLabel()),
@@ -248,20 +335,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         CyclePlayerFilter
     );
 
-    // Fixed column positions and identical line spacing keep values aligned.
-    const float xPositions[8] = {-48.0f, -20.0f, -7.0f, 11.0f, 25.0f, 34.0f, 44.0f, 54.0f};
-    const float widths[8] = {28.0f, 13.0f, 18.0f, 14.0f, 9.0f, 10.0f, 10.0f, 8.0f};
-    const auto columns = BuildColumnTexts();
-    for (std::size_t i = 0; i < 8; ++i) {
-        gColumns[i] = BSML::Lite::CreateText(
-            container->get_transform(),
-            il2cpp_utils::newcsstr(columns[i]),
-            TMPro::FontStyles::Normal,
-            kFontSize,
-            UnityEngine::Vector2{xPositions[i], -12.0f},
-            UnityEngine::Vector2{110.0f - widths[i], 0.0f}
-        );
-    }
+    RefreshTable();
 }
 } // namespace
 
