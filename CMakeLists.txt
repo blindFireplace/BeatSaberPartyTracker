@@ -22,6 +22,8 @@ if(BUILD_QUEST_MOD)
     file(GLOB_RECURSE CPP_SOURCES CONFIGURE_DEPENDS "${SOURCE_DIR}/*.cpp")
 
     add_library(${PROJECT_NAME} SHARED ${CPP_SOURCES})
+    
+    "${EXTERN_DIR}/includes/beatsaber-hook/shared/inline-hook/And64InlineHook.cpp"
 
     # QPM-generated extern.cmake uses COMPILE_ID as its target name.
     set(COMPILE_ID "${PROJECT_NAME}")

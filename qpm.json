@@ -19,19 +19,11 @@
         "cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -B ./build -S .",
         "cmake --build ./build"
       ],
-      "clean": [
-        "cmake -E rm -rf ./build"
-      ],
-      "qmod": [
-        "qpm s build",
-        "qpm qmod zip"
-      ]
+      "clean": ["cmake -E rm -rf ./build"],
+      "qmod": ["qpm s build", "qpm qmod zip"]
     },
     "ndk": "^27.2.12479018",
-    "qmodIncludeDirs": [
-      "./build",
-      "./extern/libs"
-    ],
+    "qmodIncludeDirs": ["./build", "./extern/libs"],
     "qmodIncludeFiles": [],
     "qmodOutput": "./BeatSaberPartyTracker.qmod"
   },
@@ -62,6 +54,11 @@
       "additionalData": {
         "includeQmod": false
       }
+    },
+    {
+      "id": "paper2_scotland2",
+      "versionRange": "^4.8.0",
+      "additionalData": {}
     }
   ]
 }
