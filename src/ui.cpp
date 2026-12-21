@@ -146,9 +146,9 @@ void SelectSongInMenu(const std::string& songKey) {
     }
 
     auto* model = models[0];
-    auto* preview = model->GetLevelPreviewForLevelId(il2cpp_utils::newcsstr(levelId));
+    auto* level = model->GetBeatmapLevel(il2cpp_utils::newcsstr(levelId), false);
     auto* pack = model->GetLevelPackForLevelId(il2cpp_utils::newcsstr(levelId));
-    if (!preview || !pack) {
+    if (!level || !pack) {
         getLogger().warn("Cannot select song {}: level or pack not found", levelId);
         return;
     }
@@ -167,7 +167,7 @@ void SelectSongInMenu(const std::string& songKey) {
         return;
     }
 
-    auto* state = GlobalNamespace::LevelSelectionFlowCoordinator::State::New_ctor(pack, preview);
+    auto* state = GlobalNamespace::LevelSelectionFlowCoordinator::State::New_ctor(pack, level);
     if (!state) {
         getLogger().warn("Cannot select song {}: could not create selection state", levelId);
         return;
