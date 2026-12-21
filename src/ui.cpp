@@ -5,8 +5,12 @@
 #include "main.hpp"
 
 #include "bsml/shared/BSML.hpp"
+#include "BSML/Components/ExternalComponents.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
 #include "TMPro/FontStyles.hpp"
+#include "UnityEngine/Color.hpp"
+#include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/UI/Image.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/HorizontalOrVerticalLayoutGroup.hpp"
 
@@ -44,14 +48,19 @@ struct DisplayRow {
 constexpr std::size_t kSongMaxChars = 24;
 constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 7.0f;
-constexpr float kSeparatorHeight = 1.5f;
-constexpr float kSeparatorFontSize = 1.8f;
-constexpr float kColumnWidths[8] = {29.0f, 12.0f, 18.0f, 13.0f, 8.0f, 10.0f, 10.0f, 8.0f};
+constexpr float kSeparatorHeight = 0.7f;
+constexpr float kTableWidth = 108.0f;
+
+// The numeric columns are narrower; the saved width is redistributed to Song
+// and Player. Total table width remains 108 units.
+constexpr float kColumnWidths[8] = {
+    36.0f, 12.0f, 21.0f, 10.0f, 5.0f, 7.0f, 7.0f, 10.0f
+};
 
 struct TableRowUI {
     UnityEngine::GameObject* rowObject{nullptr};
     HMUI::CurvedTextMeshPro* cells[8]{};
-    HMUI::CurvedTextMeshPro* separator{nullptr};
+    UnityEngine::GameObject* separatorObject{nullptr};
 };
 
 std::vector<TableRowUI> gRowUIs;
@@ -68,12 +77,12 @@ std::string Lower(std::string value) {
 
 std::string DifficultyName(int value) {
     switch (value) {
-        case 0: return "Easy";
-        case 1: return "Normal";
-        case 2: return "Hard";
-        case 3: return "Expert";
-        case 4: return "Expert+";
-        default: return "Unknown";
+        case 0: return "Ez";
+        case 1: return "N";
+        case 2: return "H";
+        case 3: return "E";
+        case 4: return "E+";
+        default: return "?";
     }
 }
 
@@ -225,8 +234,27 @@ void SetPreferredSize(UnityEngine::GameObject* object, float width, float height
     element->set_minHeight(height);
 }
 
+UnityEngine::GameObject* CreateSeparator() {
+    auto* object = UnityEngine::GameObject::New_ctor(
+        il2cpp_utils::newcsstr("PartyTrackerSeparator"));
+    object->get_transform()->SetParent(gContentTransform, false);
+
+    auto* image = object->AddComponent<UnityEngine::UI::Image*>();
+    image->set_color(UnityEngine::Color{0.33f, 0.75f, 0.92f, 0.9f});
+
+    SetPreferredSize(object, kTableWidth, kSeparatorHeight);
+    return object;
+}
+
 void EnsureRowUI(std::size_t count) {
     while (gRowUIs.size() < count) {
+        // A separator is needed only between two rows. Create it immediately
+        // after the previous row, before appending the next row, so the
+        // vertical layout keeps the correct row/separator order.
+        if (!gRowUIs.empty() && !gRowUIs.back().separatorObject) {
+            gRowUIs.back().separatorObject = CreateSeparator();
+        }
+
         TableRowUI ui;
         auto* rowLayout = BSML::Lite::CreateHorizontalLayoutGroup(gContentTransform);
         UnityEngine::GameObject* rowObject = rowLayout->get_gameObject();
@@ -236,7 +264,7 @@ void EnsureRowUI(std::size_t count) {
         rowLayout->set_childForceExpandWidth(false);
         rowLayout->set_childForceExpandHeight(false);
         rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
-        SetPreferredSize(rowObject, 108.0f, kRowHeight);
+        SetPreferredSize(rowObject, kTableWidth, kRowHeight);
 
         for (std::size_t col = 0; col < 8; ++col) {
             auto* text = BSML::Lite::CreateText(
@@ -251,16 +279,7 @@ void EnsureRowUI(std::size_t count) {
             SetPreferredSize(text->get_gameObject(), kColumnWidths[col], kRowHeight);
         }
 
-        ui.separator = BSML::Lite::CreateText(
-            gContentTransform,
-            "<color=#55BFEA>────────────────────────────────────────────────────────────────────────</color>",
-            TMPro::FontStyles::Normal,
-            kSeparatorFontSize,
-            UnityEngine::Vector2{0.0f, 0.0f},
-            UnityEngine::Vector2{0.0f, 0.0f}
-        );
-        ui.separator->set_alignment(TMPro::TextAlignmentOptions::Center);
-        SetPreferredSize(ui.separator->get_gameObject(), 108.0f, kSeparatorHeight);
+        // The last row has no separator until another row is added.
         gRowUIs.push_back(ui);
     }
 }
@@ -273,7 +292,8 @@ void RefreshTable() {
         const bool visible = i < rows.size();
         auto& ui = gRowUIs[i];
         if (ui.rowObject) ui.rowObject->SetActive(visible);
-        if (ui.separator) ui.separator->get_gameObject()->SetActive(visible && i + 1 < rows.size());
+        if (ui.separatorObject)
+            ui.separatorObject->SetActive(visible && i + 1 < rows.size());
         if (!visible) continue;
         for (std::size_t col = 0; col < 8; ++col) {
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(rows[i][col]));
@@ -286,12 +306,14 @@ void RefreshTable() {
         ui.cells[0]->set_text(il2cpp_utils::newcsstr("No attempts recorded"));
         for (std::size_t col = 1; col < 8; ++col)
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(""));
+        if (ui.separatorObject) ui.separatorObject->SetActive(false);
     } else if (rows.empty() && !gRowUIs.empty()) {
         auto& ui = gRowUIs[0];
         ui.rowObject->SetActive(true);
         ui.cells[0]->set_text(il2cpp_utils::newcsstr("No attempts recorded"));
         for (std::size_t col = 1; col < 8; ++col)
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(""));
+        if (ui.separatorObject) ui.separatorObject->SetActive(false);
     }
 
     if (gPlayerButton) BSML::Lite::SetButtonText(gPlayerButton,
@@ -315,6 +337,17 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
     gRowUIs.clear();
 
     auto* container = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
+
+    // BSML initially insets the scroll viewport by 20 units vertically.
+    // Reducing that inset to 6 expands the visible viewport without changing
+    // row height or font size.
+    auto* externalComponents = container->GetComponent<BSML::ExternalComponents*>();
+    if (externalComponents) {
+        auto* scrollTransform = externalComponents->Get<UnityEngine::RectTransform*>();
+        if (scrollTransform)
+            scrollTransform->set_sizeDelta(UnityEngine::Vector2{0.0f, -6.0f});
+    }
+
     gContentTransform = container->get_transform();
 
     auto* layout = container->GetComponent<UnityEngine::UI::HorizontalOrVerticalLayoutGroup*>();
