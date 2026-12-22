@@ -314,6 +314,19 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
 
         // The outer vertical layout keeps the player controls fixed above the ScrollView.
         auto* rootLayout = BSML::Lite::CreateVerticalLayoutGroup(self->get_transform());
+
+        // BSML creates the layout object with its default RectTransform anchors.
+        // Stretch it across the gameplay setup frame so the vertical layout has
+        // the full available height and the ScrollView can occupy the space below
+        // the fixed header instead of collapsing outside the visible area.
+        auto* rootRect = rootLayout->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
+        if (rootRect) {
+            rootRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
+            rootRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
+            rootRect->set_anchoredPosition(UnityEngine::Vector2{0.0f, 0.0f});
+            rootRect->set_sizeDelta(UnityEngine::Vector2{0.0f, 0.0f});
+        }
+
         rootLayout->set_childControlWidth(true);
         rootLayout->set_childControlHeight(true);
         rootLayout->set_childForceExpandWidth(true);
