@@ -20,6 +20,9 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <ctime>
+#include <cstdio>
+#include <cmath>
 #include <iomanip>
 #include <map>
 #include <optional>
@@ -39,7 +42,8 @@ struct DisplayRow {
     int difficulty{0};
     std::string characteristic;
     std::size_t wins{0};
-    std::size_t fails{0};
+    std::size_t totalAttempts{0};
+    std::optional<std::string> lastCompletedAtUtc;
     bool hasRecord{false};
     std::int64_t score{0};
     std::int32_t combo{0};
@@ -48,30 +52,56 @@ struct DisplayRow {
     bool fullCombo{false};
 };
 
-constexpr std::size_t kSongMaxChars = 26;
+constexpr std::size_t kSongMaxChars = 29;
 constexpr float kFontSize = 2.6f;
-constexpr float kRowHeight = 7.0f;
+constexpr float kRowHeight = 5.8f;
 constexpr float kTableWidth = 108.0f;
 constexpr float kPlayerPanelHeight = 8.0f;
-constexpr float kUpdateButtonWidth = 16.0f;
 
-constexpr float kColumnWidths[8] = {
-    44.0f, 8.0f, 15.0f, 10.0f, 6.0f, 8.0f, 6.0f, 6.0f
+constexpr float kColumnWidths[9] = {
+    39.0f, 7.0f, 13.0f, 10.0f, 5.0f, 8.0f, 5.0f, 6.0f, 10.0f
 };
+constexpr float kTimeFontSize = 1.8f;
 
 struct TableRowUI {
     UnityEngine::GameObject* rowObject{nullptr};
-    HMUI::CurvedTextMeshPro* cells[8]{};
+    HMUI::CurvedTextMeshPro* cells[9]{};
 };
 
 std::vector<TableRowUI> gRowUIs;
 UnityEngine::Transform* gContentTransform = nullptr;
 BSML::DropdownListSetting* gPlayerDropdown = nullptr;
 
+enum class SortMode {
+    Alphabetical,
+    LastPlayed
+};
+
+SortMode gSortMode = SortMode::Alphabetical;
+std::string gSongFilter;
+
 std::string Lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return value;
+}
+
+std::string NormalizeSearchText(const std::string& value) {
+    std::string result;
+    result.reserve(value.size());
+
+    for (unsigned char c : value) {
+        if (c < 0x80) {
+            if (std::isalnum(c)) {
+                result.push_back(static_cast<char>(std::tolower(c)));
+            }
+        } else {
+            // Preserve UTF-8 bytes so non-Latin names remain searchable.
+            result.push_back(static_cast<char>(c));
+        }
+    }
+
+    return result;
 }
 
 std::string DifficultyName(int value) {
@@ -132,6 +162,79 @@ std::string FormatScore(std::int64_t score) {
     return digits;
 }
 
+std::optional<std::time_t> ParseUtcTimestamp(const std::string& value) {
+    int year = 0;
+    int month = 0;
+    int day = 0;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+
+    if (std::sscanf(value.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d",
+                    &year, &month, &day, &hour, &minute, &second) != 6) {
+        return std::nullopt;
+    }
+
+    std::tm utc{};
+    utc.tm_year = year - 1900;
+    utc.tm_mon = month - 1;
+    utc.tm_mday = day;
+    utc.tm_hour = hour;
+    utc.tm_min = minute;
+    utc.tm_sec = second;
+
+    const std::time_t timestamp = timegm(&utc);
+    if (timestamp == static_cast<std::time_t>(-1)) {
+        return std::nullopt;
+    }
+    return timestamp;
+}
+
+std::string FormatTimeAgo(const std::optional<std::string>& timestampText) {
+    if (!timestampText) {
+        return "—";
+    }
+
+    const auto timestamp = ParseUtcTimestamp(*timestampText);
+    if (!timestamp) {
+        return "—";
+    }
+
+    const std::time_t now = std::time(nullptr);
+    double elapsed = std::difftime(now, *timestamp);
+    if (elapsed < 0.0) {
+        elapsed = 0.0;
+    }
+
+    auto roundedUnit = [elapsed](double secondsPerUnit) -> long long {
+        return std::max(1LL, static_cast<long long>(
+            std::round(elapsed / secondsPerUnit)
+        ));
+    };
+
+    long long amount = 0;
+    const char* unit = nullptr;
+
+    if (elapsed < 60.0 * 60.0) {
+        amount = roundedUnit(60.0);
+        unit = amount == 1 ? "minute" : "minutes";
+    } else if (elapsed < 24.0 * 60.0 * 60.0) {
+        amount = roundedUnit(60.0 * 60.0);
+        unit = amount == 1 ? "hour" : "hours";
+    } else if (elapsed < 30.0 * 24.0 * 60.0 * 60.0) {
+        amount = roundedUnit(24.0 * 60.0 * 60.0);
+        unit = amount == 1 ? "day" : "days";
+    } else if (elapsed < 365.0 * 24.0 * 60.0 * 60.0) {
+        amount = roundedUnit(30.0 * 24.0 * 60.0 * 60.0);
+        unit = amount == 1 ? "month" : "months";
+    } else {
+        amount = roundedUnit(365.0 * 24.0 * 60.0 * 60.0);
+        unit = amount == 1 ? "year" : "years";
+    }
+
+    return std::to_string(amount) + " " + unit + " ago";
+}
+
 std::string SelectedPlayerName() {
     const auto selected = partytracker_runtime::GetTracker().selectedPlayerId();
     if (!selected) {
@@ -145,18 +248,49 @@ std::string SelectedPlayerName() {
     return "Hitomi";
 }
 
+void RefreshTable();
+
+int SelectedPlayerIndex() {
+    const std::string name = SelectedPlayerName();
+    if (name == "Roan1001") {
+        return 1;
+    }
+    if (name == "Anonymous" || name == "Guest") {
+        return 2;
+    }
+    return 0;
+}
+
+void OnSortSelected(StringW value) {
+    if (!value) {
+        return;
+    }
+
+    const std::string mode = static_cast<std::string>(value);
+    if (mode == "A-Z") {
+        gSortMode = SortMode::Alphabetical;
+    } else if (mode == "Latest") {
+        gSortMode = SortMode::LastPlayed;
+    } else {
+        getLogger().warn("Ignoring unexpected sort mode '{}'", mode);
+        return;
+    }
+
+    RefreshTable();
+}
+
 void OnPlayerSelected(StringW value) {
     if (!value) {
         return;
     }
-    const std::string name = static_cast<std::string>(value);
 
+    const std::string name = static_cast<std::string>(value);
     std::string id;
     if (name == "Hitomi") {
         id = "hitomi";
     } else if (name == "Roan1001") {
         id = "roan1001";
-    } else if (name == "Anonymous") {
+    } else if (name == "Guest") {
         id = "anonymous";
     } else {
         getLogger().warn("Ignoring unexpected player dropdown value '{}'", name);
@@ -166,6 +300,11 @@ void OnPlayerSelected(StringW value) {
     if (!partytracker_runtime::SelectPlayer(id)) {
         getLogger().warn("Could not apply player selection '{}'", name);
     }
+}
+
+void OnSongFilterChanged(StringW value) {
+    gSongFilter = value ? static_cast<std::string>(value) : "";
+    RefreshTable();
 }
 
 std::vector<DisplayRow> BuildRows() {
@@ -179,12 +318,15 @@ std::vector<DisplayRow> BuildRows() {
         row.songName = attempt.songName;
         row.playerId = attempt.playerId;
         row.playerName = attempt.playerName;
+        ++row.totalAttempts;
         ParseSongKey(attempt.songKey, row.characteristic, row.difficulty);
 
-        if (attempt.status == partytracker::AttemptStatus::Failed) {
-            ++row.fails;
-        } else if (attempt.status == partytracker::AttemptStatus::Completed) {
+        if (attempt.status == partytracker::AttemptStatus::Completed) {
             ++row.wins;
+            if (attempt.endedAtUtc &&
+                (!row.lastCompletedAtUtc || *attempt.endedAtUtc > *row.lastCompletedAtUtc)) {
+                row.lastCompletedAtUtc = attempt.endedAtUtc;
+            }
             const auto candidateScore = attempt.score.value_or(-1);
             const auto currentScore = row.hasRecord ? row.score : -1;
             if (!row.hasRecord || candidateScore > currentScore ||
@@ -207,6 +349,16 @@ std::vector<DisplayRow> BuildRows() {
     }
 
     std::sort(rows.begin(), rows.end(), [](const DisplayRow& a, const DisplayRow& b) {
+        if (gSortMode == SortMode::LastPlayed) {
+            if (a.lastCompletedAtUtc.has_value() != b.lastCompletedAtUtc.has_value()) {
+                return a.lastCompletedAtUtc.has_value();
+            }
+            if (a.lastCompletedAtUtc && b.lastCompletedAtUtc &&
+                *a.lastCompletedAtUtc != *b.lastCompletedAtUtc) {
+                return *a.lastCompletedAtUtc > *b.lastCompletedAtUtc;
+            }
+        }
+
         const auto songA = Lower(a.songName);
         const auto songB = Lower(b.songName);
         if (songA != songB) {
@@ -224,21 +376,27 @@ std::vector<DisplayRow> BuildRows() {
         if (a.hasRecord && a.score != b.score) {
             return a.score > b.score;
         }
-        if (!a.hasRecord && a.fails != b.fails) {
-            return a.fails > b.fails;
+        if (!a.hasRecord && a.totalAttempts != b.totalAttempts) {
+            return a.totalAttempts > b.totalAttempts;
         }
         return Lower(a.playerName) < Lower(b.playerName);
     });
     return rows;
 }
 
-std::vector<std::array<std::string, 8>> BuildVisibleRows() {
-    std::vector<std::array<std::string, 8>> result;
+std::vector<std::array<std::string, 9>> BuildVisibleRows() {
+    std::vector<std::array<std::string, 9>> result;
     const auto rows = BuildRows();
+    const std::string normalizedFilter = NormalizeSearchText(gSongFilter);
     result.reserve(rows.size());
 
     for (const auto& row : rows) {
-        if (row.wins == 0 && row.fails == 0) {
+        if (row.totalAttempts == 0) {
+            continue;
+        }
+
+        if (!normalizedFilter.empty() &&
+            NormalizeSearchText(row.songName).find(normalizedFilter) == std::string::npos) {
             continue;
         }
 
@@ -257,29 +415,63 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
             accuracy = value.str();
         }
 
+        const std::string rank = row.hasRecord && !row.rank.empty() ? row.rank : "—";
+        std::string gradeColor = "#55CFFF";
+        if (rank == "SS" || rank == "SSS") {
+            gradeColor = "#FF4040";
+        } else if (rank == "S") {
+            gradeColor = "#FF8C00";
+        } else if (rank == "A") {
+            gradeColor = "#FFD700";
+        } else if (rank == "B") {
+            gradeColor = "#32CD32";
+        }
+
         result.push_back({
             song,
             DifficultyName(row.difficulty),
             row.playerName,
             row.hasRecord && row.score >= 0 ? FormatScore(row.score) : "—",
-            "<color=#FF7043>" + (row.hasRecord && !row.rank.empty() ? row.rank : "—") + "</color>",
-            "<color=#FF8A50>" + accuracy + "</color>",
+            "<color=" + gradeColor + ">" + rank + "</color>",
+            "<color=" + gradeColor + ">" + accuracy + "</color>",
             !row.hasRecord ? "—" : (row.fullCombo ? "FC" : std::to_string(row.combo)),
-            std::to_string(row.wins) + "/" + std::to_string(row.fails)
+            std::to_string(row.wins) + "/" + std::to_string(row.totalAttempts),
+            FormatTimeAgo(row.lastCompletedAtUtc)
         });
     }
     return result;
 }
 
-void SetPreferredSize(UnityEngine::GameObject* object, float width, float height) {
+UnityEngine::UI::LayoutElement* GetOrAddLayoutElement(UnityEngine::GameObject* object) {
     if (!object) {
+        return nullptr;
+    }
+
+    auto* element = object->GetComponent<UnityEngine::UI::LayoutElement*>();
+    return element ? element : object->AddComponent<UnityEngine::UI::LayoutElement*>();
+}
+
+void SetPreferredSize(UnityEngine::GameObject* object, float width, float height) {
+    auto* element = GetOrAddLayoutElement(object);
+    if (!element) {
         return;
     }
-    auto* element = object->AddComponent<UnityEngine::UI::LayoutElement*>();
     element->set_preferredWidth(width);
     element->set_preferredHeight(height);
     element->set_minWidth(width);
     element->set_minHeight(height);
+    element->set_flexibleWidth(0.0f);
+    element->set_flexibleHeight(0.0f);
+}
+
+void SetFlexibleWidth(UnityEngine::GameObject* object, float minWidth, float preferredWidth) {
+    auto* element = GetOrAddLayoutElement(object);
+    if (!element) {
+        return;
+    }
+    element->set_minWidth(minWidth);
+    element->set_preferredWidth(preferredWidth);
+    element->set_flexibleWidth(1.0f);
 }
 
 void EnsureRowUI(std::size_t count) {
@@ -293,13 +485,14 @@ void EnsureRowUI(std::size_t count) {
         rowLayout->set_childForceExpandWidth(false);
         rowLayout->set_childForceExpandHeight(false);
         rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
-        rowLayout->set_spacing(0.4f);
+        rowLayout->set_spacing(0.3f);
         SetPreferredSize(rowObject, kTableWidth, kRowHeight);
 
-        for (std::size_t col = 0; col < 8; ++col) {
+        for (std::size_t col = 0; col < 9; ++col) {
+            const float fontSize = col == 8 ? kTimeFontSize : kFontSize;
             auto* text = BSML::Lite::CreateText(
                 rowLayout->get_transform(), "",
-                TMPro::FontStyles::Normal, kFontSize,
+                TMPro::FontStyles::Normal, fontSize,
                 UnityEngine::Vector2{0.0f, 0.0f},
                 UnityEngine::Vector2{0.0f, 0.0f}
             );
@@ -329,7 +522,7 @@ void RefreshTable() {
             continue;
         }
 
-        for (std::size_t col = 0; col < 8; ++col) {
+        for (std::size_t col = 0; col < 9; ++col) {
             const std::string value = rows.empty()
                 ? (col == 0 ? "No attempts recorded" : "")
                 : rows[i][col];
@@ -358,6 +551,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         header->set_childForceExpandWidth(false);
         header->set_childForceExpandHeight(false);
         header->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
+        header->set_spacing(0.8f);
 
         auto* headerRect = header->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
         if (headerRect) {
@@ -369,34 +563,64 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         }
         SetPreferredSize(header->get_gameObject(), kTableWidth, kPlayerPanelHeight);
 
+        // Fixed-width dropdowns keep the search field from overlapping them.
         static std::array<std::string_view, 3> playerOptions = {
-            "Hitomi", "Roan1001", "Anonymous"
+            "Hitomi", "Roan1001", "Guest"
         };
         gPlayerDropdown = BSML::Lite::CreateDropdown(
             header->get_transform(),
-            "CURRENT PLAYER",
-            il2cpp_utils::newcsstr(SelectedPlayerName()),
+            "",
+            il2cpp_utils::newcsstr(SelectedPlayerName() == "Anonymous" ? "Guest" : SelectedPlayerName()),
             playerOptions,
             [](StringW value) { OnPlayerSelected(value); }
         );
         if (gPlayerDropdown) {
-            SetPreferredSize(
-                gPlayerDropdown->get_gameObject(),
-                kTableWidth - kUpdateButtonWidth - 2.0f,
-                kPlayerPanelHeight
-            );
+            SetPreferredSize(gPlayerDropdown->get_gameObject(), 18.0f, kPlayerPanelHeight);
         }
 
-        auto* updateButton = BSML::Lite::CreateUIButton(
+        // Keep a small visual gap between the player selector and search.
+        auto* playerSearchGap = BSML::Lite::CreateText(
             header->get_transform(),
-            "Update",
+            "",
+            TMPro::FontStyles::Normal,
+            kFontSize,
             UnityEngine::Vector2{0.0f, 0.0f},
-            UnityEngine::Vector2{kUpdateButtonWidth, kPlayerPanelHeight},
-            []() { RefreshTable(); }
+            UnityEngine::Vector2{0.0f, 0.0f}
         );
-        if (updateButton) {
-            BSML::Lite::SetButtonTextSize(updateButton, 2.2f);
-            SetPreferredSize(updateButton->get_gameObject(), kUpdateButtonWidth, kPlayerPanelHeight);
+        if (playerSearchGap) {
+            SetPreferredSize(playerSearchGap->get_gameObject(), 4.0f, kPlayerPanelHeight);
+        }
+
+        auto* songSearch = BSML::Lite::CreateStringSetting(
+            header->get_transform(),
+            "",
+            il2cpp_utils::newcsstr(""),
+            [](StringW value) { OnSongFilterChanged(value); }
+        );
+        if (songSearch) {
+            // Search expands only into the space left between fixed controls.
+            SetFlexibleWidth(songSearch->get_gameObject(), 20.0f, 20.0f);
+            auto* searchLayout = songSearch->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
+            if (searchLayout) {
+                searchLayout->set_minHeight(kPlayerPanelHeight);
+                searchLayout->set_preferredHeight(kPlayerPanelHeight);
+                searchLayout->set_flexibleHeight(0.0f);
+            }
+        }
+
+        static std::array<std::string_view, 2> sortOptions = {
+            "A-Z", "Latest"
+        };
+        const char* selectedSort = gSortMode == SortMode::Alphabetical ? "A-Z" : "Latest";
+        auto* sortDropdown = BSML::Lite::CreateDropdown(
+            header->get_transform(),
+            "",
+            il2cpp_utils::newcsstr(selectedSort),
+            sortOptions,
+            [](StringW value) { OnSortSelected(value); }
+        );
+        if (sortDropdown) {
+            SetPreferredSize(sortDropdown->get_gameObject(), 13.0f, kPlayerPanelHeight);
         }
 
         auto* content = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
