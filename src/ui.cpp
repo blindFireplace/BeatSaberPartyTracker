@@ -55,8 +55,6 @@ constexpr float kTableWidth = 108.0f;
 constexpr float kPlayerPanelHeight = 12.0f;
 constexpr float kUpdateButtonWidth = 16.0f;
 
-// Bring Difficulty closer to Song; give the reclaimed width to Player.
-// Total table width remains 108 units.
 constexpr float kColumnWidths[8] = {
     29.0f, 9.0f, 31.0f, 10.0f, 5.0f, 7.0f, 7.0f, 10.0f
 };
@@ -187,7 +185,6 @@ std::vector<DisplayRow> BuildRows() {
                 row.fullCombo = attempt.fullCombo.value_or(false);
             }
         }
-        // Abandoned and interrupted attempts intentionally do not affect wins/fails.
     }
 
     std::vector<DisplayRow> rows;
@@ -214,7 +211,6 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
     result.reserve(rows.size());
 
     for (const auto& row : rows) {
-        // Hide interrupted/abandoned-only entries (they otherwise appear as 0/0).
         if (row.wins == 0 && row.fails == 0) continue;
 
         std::string song = row.songName;
@@ -270,29 +266,30 @@ void EnsureRowUI(std::size_t count) {
 
         for (std::size_t col = 0; col < 8; ++col) {
             auto* text = BSML::Lite::CreateText(
-                rowLayout->get_transform(),
-                "",
-                TMPro::FontStyles::Normal,
-                kFontSize,
+                rowLayout->get_transform(), "",
+                TMPro::FontStyles::Normal, kFontSize,
                 UnityEngine::Vector2{0.0f, 0.0f},
                 UnityEngine::Vector2{0.0f, 0.0f}
             );
             ui.cells[col] = text;
             SetPreferredSize(text->get_gameObject(), kColumnWidths[col], kRowHeight);
         }
-
         gRowUIs.push_back(ui);
     }
 }
 
 void RefreshTable() {
+    if (!gContentTransform) {
+        getLogger().warn("Cannot refresh table: ScrollView content is not initialized");
+        return;
+    }
+
     const auto rows = BuildVisibleRows();
     EnsureRowUI(rows.empty() ? 1 : rows.size());
 
     for (std::size_t i = 0; i < gRowUIs.size(); ++i) {
         const bool visible = i < (rows.empty() ? 1 : rows.size());
         auto& ui = gRowUIs[i];
-
         if (ui.rowObject) ui.rowObject->SetActive(visible);
         if (!visible) continue;
 
@@ -300,10 +297,12 @@ void RefreshTable() {
             const std::string value = rows.empty()
                 ? (col == 0 ? "No attempts recorded" : "")
                 : rows[i][col];
-
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(value));
         }
     }
+
+    getLogger().info("Table refreshed: {} visible rows, {} attempts",
+        rows.size(), partytracker_runtime::GetTracker().attempts().size());
 }
 
 void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
@@ -311,14 +310,9 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
 
     if (firstActivation) {
         gRowUIs.clear();
+        gContentTransform = nullptr;
 
-        // The outer vertical layout keeps the player controls fixed above the ScrollView.
         auto* rootLayout = BSML::Lite::CreateVerticalLayoutGroup(self->get_transform());
-
-        // BSML creates the layout object with its default RectTransform anchors.
-        // Stretch it across the gameplay setup frame so the vertical layout has
-        // the full available height and the ScrollView can occupy the space below
-        // the fixed header instead of collapsing outside the visible area.
         auto* rootRect = rootLayout->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
         if (rootRect) {
             rootRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
@@ -333,7 +327,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         rootLayout->set_childForceExpandHeight(false);
         rootLayout->set_childAlignment(UnityEngine::TextAnchor::UpperCenter);
 
-        // Player selector and Update button share one non-scrollable row.
         auto* header = BSML::Lite::CreateHorizontalLayoutGroup(rootLayout->get_transform());
         header->set_childControlWidth(true);
         header->set_childControlHeight(true);
@@ -342,7 +335,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         header->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
         SetPreferredSize(header->get_gameObject(), kTableWidth, kPlayerPanelHeight);
 
-        // Fixed roster. The dropdown is the only player control; the table always shows everyone.
         static std::array<std::string_view, 3> playerOptions = {
             "Hitomi", "Roan1001", "Anonymous"
         };
@@ -373,37 +365,41 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             SetPreferredSize(updateButton->get_gameObject(), kUpdateButtonWidth, 8.0f);
         }
 
-        auto* container = BSML::Lite::CreateScrollableSettingsContainer(rootLayout->get_transform());
+        // CreateScrollableSettingsContainer returns the inner content container.
+        // Its ExternalComponents stores the actual ScrollView transform and the
+        // LayoutElement belonging to the ScrollView root. The parent layout must
+        // size that root element, not the returned inner content object.
+        auto* content = BSML::Lite::CreateScrollableSettingsContainer(rootLayout->get_transform());
+        auto* external = content
+            ? content->GetComponent<BSML::ExternalComponents*>()
+            : nullptr;
 
-        // Give the ScrollView the remaining vertical space below the fixed player row.
-        auto* containerLayoutElement = container->GetComponent<UnityEngine::UI::LayoutElement*>();
-        if (!containerLayoutElement)
-            containerLayoutElement = container->AddComponent<UnityEngine::UI::LayoutElement*>();
-        containerLayoutElement->set_preferredWidth(kTableWidth);
-        containerLayoutElement->set_flexibleHeight(1.0f);
+        if (external) {
+            auto* scrollRect = external->Get<UnityEngine::RectTransform*>();
+            if (scrollRect) {
+                scrollRect->set_sizeDelta(UnityEngine::Vector2{0.0f, -6.0f});
+            }
 
-        // BSML initially insets the scroll viewport by 20 units vertically.
-        // Reducing that inset to 6 expands the visible viewport without changing row height or font size.
-        auto* externalComponents = container->GetComponent<BSML::ExternalComponents*>();
-        if (externalComponents) {
-            auto* scrollTransform = externalComponents->Get<UnityEngine::RectTransform*>();
-            if (scrollTransform)
-                scrollTransform->set_sizeDelta(UnityEngine::Vector2{0.0f, -6.0f});
+            auto* scrollLayoutElement = external->Get<UnityEngine::UI::LayoutElement*>();
+            if (scrollLayoutElement) {
+                scrollLayoutElement->set_minWidth(kTableWidth);
+                scrollLayoutElement->set_preferredWidth(kTableWidth);
+                scrollLayoutElement->set_minHeight(0.0f);
+                scrollLayoutElement->set_flexibleHeight(1.0f);
+            } else {
+                getLogger().error("ScrollView root LayoutElement was not found");
+            }
+        } else {
+            getLogger().error("ScrollView ExternalComponents were not found");
         }
 
-        auto* layout = container->GetComponent<UnityEngine::UI::HorizontalOrVerticalLayoutGroup*>();
-        if (layout) {
-            layout->set_childControlWidth(true);
-            layout->set_childControlHeight(false);
-            layout->set_childForceExpandWidth(false);
-            layout->set_childForceExpandHeight(false);
-            layout->set_childAlignment(UnityEngine::TextAnchor::UpperLeft);
-        }
-
-        gContentTransform = container->get_transform();
+        // The returned object is the ScrollView's inner content container.
+        // Rows must be parented here so the ScrollView can measure and scroll them.
+        gContentTransform = content ? content->get_transform() : nullptr;
+        if (!gContentTransform)
+            getLogger().error("ScrollView content transform was not created");
     }
 
-    // Refresh on every activation, not only when BSML creates the tab for the first time.
     RefreshTable();
 }
 } // namespace
