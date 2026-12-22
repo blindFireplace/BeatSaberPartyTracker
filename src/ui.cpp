@@ -20,6 +20,9 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <ctime>
+#include <cstdio>
+#include <cmath>
 #include <iomanip>
 #include <map>
 #include <optional>
@@ -39,7 +42,8 @@ struct DisplayRow {
     int difficulty{0};
     std::string characteristic;
     std::size_t wins{0};
-    std::size_t fails{0};
+    std::size_t totalAttempts{0};
+    std::optional<std::string> lastCompletedAtUtc;
     bool hasRecord{false};
     std::int64_t score{0};
     std::int32_t combo{0};
@@ -50,18 +54,19 @@ struct DisplayRow {
 
 constexpr std::size_t kSongMaxChars = 26;
 constexpr float kFontSize = 2.6f;
-constexpr float kRowHeight = 7.0f;
+constexpr float kRowHeight = 5.8f;
 constexpr float kTableWidth = 108.0f;
 constexpr float kPlayerPanelHeight = 8.0f;
 constexpr float kUpdateButtonWidth = 16.0f;
 
-constexpr float kColumnWidths[8] = {
-    44.0f, 8.0f, 15.0f, 10.0f, 6.0f, 8.0f, 6.0f, 6.0f
+constexpr float kColumnWidths[9] = {
+    37.0f, 7.0f, 13.0f, 10.0f, 5.0f, 8.0f, 5.0f, 6.0f, 12.0f
 };
+constexpr float kTimeFontSize = 1.8f;
 
 struct TableRowUI {
     UnityEngine::GameObject* rowObject{nullptr};
-    HMUI::CurvedTextMeshPro* cells[8]{};
+    HMUI::CurvedTextMeshPro* cells[9]{};
 };
 
 std::vector<TableRowUI> gRowUIs;
@@ -132,6 +137,89 @@ std::string FormatScore(std::int64_t score) {
     return digits;
 }
 
+std::optional<std::time_t> ParseUtcTimestamp(const std::string& value) {
+    int year = 0;
+    int month = 0;
+    int day = 0;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+
+    if (std::sscanf(value.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d",
+                    &year, &month, &day, &hour, &minute, &second) != 6) {
+        return std::nullopt;
+    }
+
+    std::tm utc{};
+    utc.tm_year = year - 1900;
+    utc.tm_mon = month - 1;
+    utc.tm_mday = day;
+    utc.tm_hour = hour;
+    utc.tm_min = minute;
+    utc.tm_sec = second;
+
+    const std::time_t timestamp = timegm(&utc);
+    if (timestamp == static_cast<std::time_t>(-1)) {
+        return std::nullopt;
+    }
+    return timestamp;
+}
+
+std::string FormatTimeAgo(const std::optional<std::string>& timestampText) {
+    if (!timestampText) {
+        return "—";
+    }
+
+    const auto timestamp = ParseUtcTimestamp(*timestampText);
+    if (!timestamp) {
+        return "—";
+    }
+
+    const std::time_t now = std::time(nullptr);
+    std::tm completedLocal{};
+    std::tm nowLocal{};
+    localtime_r(&*timestamp, &completedLocal);
+    localtime_r(&now, &nowLocal);
+
+    if (completedLocal.tm_year == nowLocal.tm_year &&
+        completedLocal.tm_yday == nowLocal.tm_yday) {
+        return "today";
+    }
+
+    double elapsed = std::difftime(now, *timestamp);
+    if (elapsed < 0.0) {
+        elapsed = 0.0;
+    }
+
+    auto roundedUnit = [elapsed](double secondsPerUnit) -> long long {
+        return std::max(1LL, static_cast<long long>(
+            std::round(elapsed / secondsPerUnit)
+        ));
+    };
+
+    long long amount = 0;
+    const char* unit = nullptr;
+
+    if (elapsed < 60.0 * 60.0) {
+        amount = roundedUnit(60.0);
+        unit = amount == 1 ? "minute" : "minutes";
+    } else if (elapsed < 24.0 * 60.0 * 60.0) {
+        amount = roundedUnit(60.0 * 60.0);
+        unit = amount == 1 ? "hour" : "hours";
+    } else if (elapsed < 30.0 * 24.0 * 60.0 * 60.0) {
+        amount = roundedUnit(24.0 * 60.0 * 60.0);
+        unit = amount == 1 ? "day" : "days";
+    } else if (elapsed < 365.0 * 24.0 * 60.0 * 60.0) {
+        amount = roundedUnit(30.0 * 24.0 * 60.0 * 60.0);
+        unit = amount == 1 ? "month" : "months";
+    } else {
+        amount = roundedUnit(365.0 * 24.0 * 60.0 * 60.0);
+        unit = amount == 1 ? "year" : "years";
+    }
+
+    return std::to_string(amount) + " " + unit + " ago";
+}
+
 std::string SelectedPlayerName() {
     const auto selected = partytracker_runtime::GetTracker().selectedPlayerId();
     if (!selected) {
@@ -179,12 +267,15 @@ std::vector<DisplayRow> BuildRows() {
         row.songName = attempt.songName;
         row.playerId = attempt.playerId;
         row.playerName = attempt.playerName;
+        ++row.totalAttempts;
         ParseSongKey(attempt.songKey, row.characteristic, row.difficulty);
 
-        if (attempt.status == partytracker::AttemptStatus::Failed) {
-            ++row.fails;
-        } else if (attempt.status == partytracker::AttemptStatus::Completed) {
+        if (attempt.status == partytracker::AttemptStatus::Completed) {
             ++row.wins;
+            if (attempt.endedAtUtc &&
+                (!row.lastCompletedAtUtc || *attempt.endedAtUtc > *row.lastCompletedAtUtc)) {
+                row.lastCompletedAtUtc = attempt.endedAtUtc;
+            }
             const auto candidateScore = attempt.score.value_or(-1);
             const auto currentScore = row.hasRecord ? row.score : -1;
             if (!row.hasRecord || candidateScore > currentScore ||
@@ -224,21 +315,21 @@ std::vector<DisplayRow> BuildRows() {
         if (a.hasRecord && a.score != b.score) {
             return a.score > b.score;
         }
-        if (!a.hasRecord && a.fails != b.fails) {
-            return a.fails > b.fails;
+        if (!a.hasRecord && a.totalAttempts != b.totalAttempts) {
+            return a.totalAttempts > b.totalAttempts;
         }
         return Lower(a.playerName) < Lower(b.playerName);
     });
     return rows;
 }
 
-std::vector<std::array<std::string, 8>> BuildVisibleRows() {
-    std::vector<std::array<std::string, 8>> result;
+std::vector<std::array<std::string, 9>> BuildVisibleRows() {
+    std::vector<std::array<std::string, 9>> result;
     const auto rows = BuildRows();
     result.reserve(rows.size());
 
     for (const auto& row : rows) {
-        if (row.wins == 0 && row.fails == 0) {
+        if (row.totalAttempts == 0) {
             continue;
         }
 
@@ -265,7 +356,8 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
             "<color=#FF7043>" + (row.hasRecord && !row.rank.empty() ? row.rank : "—") + "</color>",
             "<color=#FF8A50>" + accuracy + "</color>",
             !row.hasRecord ? "—" : (row.fullCombo ? "FC" : std::to_string(row.combo)),
-            std::to_string(row.wins) + "/" + std::to_string(row.fails)
+            std::to_string(row.wins) + "/" + std::to_string(row.totalAttempts),
+            FormatTimeAgo(row.lastCompletedAtUtc)
         });
     }
     return result;
@@ -293,13 +385,14 @@ void EnsureRowUI(std::size_t count) {
         rowLayout->set_childForceExpandWidth(false);
         rowLayout->set_childForceExpandHeight(false);
         rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
-        rowLayout->set_spacing(0.4f);
+        rowLayout->set_spacing(0.3f);
         SetPreferredSize(rowObject, kTableWidth, kRowHeight);
 
-        for (std::size_t col = 0; col < 8; ++col) {
+        for (std::size_t col = 0; col < 9; ++col) {
+            const float fontSize = col == 8 ? kTimeFontSize : kFontSize;
             auto* text = BSML::Lite::CreateText(
                 rowLayout->get_transform(), "",
-                TMPro::FontStyles::Normal, kFontSize,
+                TMPro::FontStyles::Normal, fontSize,
                 UnityEngine::Vector2{0.0f, 0.0f},
                 UnityEngine::Vector2{0.0f, 0.0f}
             );
@@ -329,7 +422,7 @@ void RefreshTable() {
             continue;
         }
 
-        for (std::size_t col = 0; col < 8; ++col) {
+        for (std::size_t col = 0; col < 9; ++col) {
             const std::string value = rows.empty()
                 ? (col == 0 ? "No attempts recorded" : "")
                 : rows[i][col];
