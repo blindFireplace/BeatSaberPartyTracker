@@ -396,6 +396,20 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         // The returned object is the ScrollView's inner content container.
         // Rows must be parented here so the ScrollView can measure and scroll them.
         gContentTransform = content ? content->get_transform() : nullptr;
+        if (content) {
+            auto* contentLayout =
+                content->GetComponent<UnityEngine::UI::VerticalLayoutGroup*>();
+
+            if (contentLayout) {
+                contentLayout->set_childControlWidth(true);
+                contentLayout->set_childControlHeight(true);
+                contentLayout->set_childForceExpandWidth(false);
+                contentLayout->set_childForceExpandHeight(false);
+                contentLayout->set_childAlignment(UnityEngine::TextAnchor::UpperCenter);
+            } else {
+                getLogger().error("ScrollView content VerticalLayoutGroup was not found");
+            }
+        }
         if (!gContentTransform)
             getLogger().error("ScrollView content transform was not created");
     }
