@@ -2,7 +2,7 @@ name: Quest ARM64 build
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
@@ -63,13 +63,13 @@ jobs:
       - name: Upload QMOD
         uses: actions/upload-artifact@v4
         with:
-          name: BeatSaberPartyTracker-qmod
+          name: BeatSaberPartyTracker-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.ref_name }}-qmod
           path: BeatSaberPartyTracker.qmod
           if-no-files-found: error
 
       - name: Upload native library (diagnostic)
         uses: actions/upload-artifact@v4
         with:
-          name: beatsaber-party-tracker-arm64
+          name: beatsaber-party-tracker-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.ref_name }}-arm64
           path: build/libbeatsaber-party-tracker.so
           if-no-files-found: error

@@ -24,6 +24,7 @@
 #include <ctime>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -31,17 +32,21 @@
 #include <system_error>
 #include <utility>
 
-// NOTE: This file is a targeted compile fix for the current 0.4.0 source.
-// The remaining gameplay hook signatures still require validation on Quest.
-
 namespace partytracker_runtime {
 namespace {
-constexpr char kDefaultPlayerId[] = "player-1";
-constexpr char kDefaultPlayerName[] = "Player 1";
+constexpr char kHitomiId[] = "hitomi";
+constexpr char kHitomiName[] = "Hitomi";
+constexpr char kRoanId[] = "roan1001";
+constexpr char kRoanName[] = "Roan1001";
+constexpr char kAnonymousId[] = "anonymous";
+constexpr char kAnonymousName[] = "Anonymous";
+constexpr char kLegacyPlayerId[] = "player-1";
 
 partytracker::Tracker gTracker;
 std::unique_ptr<partytracker::JsonlStorage> gStorage;
+std::string gSelectionPath;
 std::string gActiveAttemptId;
+bool gSongInProgress = false;
 
 struct PendingSong {
     bool valid{false};
@@ -104,6 +109,41 @@ void SaveSnapshot() {
     }
 }
 
+void SaveSelectedPlayer() {
+    if (gSelectionPath.empty()) return;
+    const auto selected = gTracker.selectedPlayerId();
+    if (!selected) return;
+
+    std::ofstream file(gSelectionPath, std::ios::out | std::ios::trunc);
+    if (!file.is_open()) {
+        getLogger().error("Could not save selected player to {}", gSelectionPath);
+        return;
+    }
+    file << *selected << '\n';
+    file.flush();
+    if (!file.good()) {
+        getLogger().error("Could not finish saving selected player to {}", gSelectionPath);
+    }
+}
+
+void LoadSelectedPlayer() {
+    if (gSelectionPath.empty()) {
+        gTracker.selectPlayer(kHitomiId);
+        return;
+    }
+
+    std::ifstream file(gSelectionPath);
+    std::string selected;
+    if (file.is_open()) std::getline(file, selected);
+
+    // Migrate the previous default-player ID to the renamed first participant.
+    if (selected == kLegacyPlayerId) selected = kHitomiId;
+
+    if (selected.empty() || !gTracker.selectPlayer(selected)) {
+        gTracker.selectPlayer(kHitomiId);
+    }
+}
+
 void LoadSnapshot() {
     if (!gStorage) return;
 
@@ -147,12 +187,20 @@ void LoadSnapshot() {
         attempt.startedAtUtc = readString("startedAtUtc");
 
         if (attempt.attemptId.empty() || attempt.songKey.empty()) continue;
-        if (attempt.playerId.empty()) attempt.playerId = kDefaultPlayerId;
-        if (attempt.playerName.empty()) attempt.playerName = kDefaultPlayerName;
+
+        // Keep existing records and migrate the old Player 1 identity to Hitomi.
+        if (attempt.playerId.empty() || attempt.playerId == kLegacyPlayerId) {
+            attempt.playerId = kHitomiId;
+            attempt.playerName = kHitomiName;
+        } else if (attempt.playerId == kHitomiId) {
+            attempt.playerName = kHitomiName;
+        } else if (attempt.playerId == kRoanId) {
+            attempt.playerName = kRoanName;
+        }
 
         if (!gTracker.selectPlayer(attempt.playerId)) {
-            gTracker.addPlayer(attempt.playerId, attempt.playerName);
-            gTracker.selectPlayer(attempt.playerId);
+            getLogger().warn("Skipping history record with unknown player ID '{}'", attempt.playerId);
+            continue;
         }
 
         if (!gTracker.beginAttempt(attempt)) continue;
@@ -181,7 +229,6 @@ void LoadSnapshot() {
         ++loaded;
     }
 
-    gTracker.selectPlayer(kDefaultPlayerId);
     const auto recovered = gTracker.recoverOpenAttempts(UtcNow());
     if (recovered > 0) {
         getLogger().warn("Recovered {} attempt(s) left open by an earlier game exit", recovered);
@@ -199,9 +246,7 @@ void CapturePendingSong(GlobalNamespace::GameplayCoreInstaller* installer) {
     auto* setup = installer->_sceneSetupData;
     gPendingSong.maxPossibleScore = 0;
 
-    // Accuracy is the multiplied score divided by the beatmap's maximum
-    // multiplied score. Calculate the denominator from the transformed map
-    // used by the active gameplay session.
+    // Accuracy is multiplied score divided by the beatmap's maximum multiplied score.
     if (setup->transformedBeatmapData) {
         const auto maxScore =
             GlobalNamespace::ScoreModel::ComputeMaxMultipliedScoreForBeatmap(
@@ -251,26 +296,35 @@ void BeginActiveAttempt() {
     // A second StartSong for the same scene must not create a duplicate attempt.
     if (!gActiveAttemptId.empty()) return;
 
-    auto selected = gTracker.selectedPlayerId();
+    const auto selected = gTracker.selectedPlayerId();
     if (!selected) {
-        if (!gTracker.addPlayer(kDefaultPlayerId, kDefaultPlayerName)) {
-            getLogger().error("Could not create the default local player");
-            return;
-        }
-        selected = gTracker.selectedPlayerId();
+        getLogger().error("No active player is selected; attempt not recorded");
+        return;
     }
 
-    std::string playerName = kDefaultPlayerName;
+    // Anonymous is a tracking-off mode, not a player who receives empty records.
+    if (*selected == kAnonymousId) {
+        getLogger().info("Anonymous mode active; song attempt will not be recorded");
+        gPendingSong.valid = false;
+        gPendingSong.maxPossibleScore = 0;
+        return;
+    }
+
+    std::string playerName;
     for (const auto& player : gTracker.players()) {
         if (player.first == *selected) {
             playerName = player.second;
             break;
         }
     }
+    if (playerName.empty()) {
+        getLogger().error("Selected player '{}' is not in the fixed roster", *selected);
+        return;
+    }
 
     partytracker::Attempt attempt;
     attempt.attemptId = NewAttemptId();
-    attempt.playerId = *selected;
+    attempt.playerId = *selected; // Snapshot the player at song start.
     attempt.playerName = playerName;
     attempt.songKey = gPendingSong.songKey;
     attempt.songName = gPendingSong.songName;
@@ -330,15 +384,10 @@ void FinishActiveAttempt(GlobalNamespace::LevelCompletionResults* results) {
         SaveSnapshot();
         if (accuracy) {
             getLogger().info("Attempt finished: status={} score={} rank={} accuracy={:.2f}%",
-                             partytracker::toString(status),
-                             score,
-                             rankText,
-                             *accuracy);
+                             partytracker::toString(status), score, rankText, *accuracy);
         } else {
             getLogger().info("Attempt finished: status={} score={} rank={} accuracy=unavailable",
-                             partytracker::toString(status),
-                             score,
-                             rankText);
+                             partytracker::toString(status), score, rankText);
         }
     } else {
         getLogger().warn("Could not finalize active attempt {}", gActiveAttemptId);
@@ -351,7 +400,10 @@ void FinishActiveAttempt(GlobalNamespace::LevelCompletionResults* results) {
 } // namespace
 
 void InitializeTracker() {
-    gTracker.addPlayer(kDefaultPlayerId, kDefaultPlayerName);
+    // The roster is intentionally fixed for this first implementation.
+    gTracker.addPlayer(kHitomiId, kHitomiName);
+    gTracker.addPlayer(kRoanId, kRoanName);
+    gTracker.addPlayer(kAnonymousId, kAnonymousName);
 
     const std::string dataDirectory = getDataDir(std::string_view("beatsaber-party-tracker"));
     std::error_code ec;
@@ -364,9 +416,27 @@ void InitializeTracker() {
     gStorage = std::make_unique<partytracker::JsonlStorage>(
         (std::filesystem::path(dataDirectory) / "attempts.jsonl").string()
     );
+    gSelectionPath = (std::filesystem::path(dataDirectory) / "selected-player.txt").string();
 
     LoadSnapshot();
+    LoadSelectedPlayer();
+    SaveSelectedPlayer();
     SaveSnapshot();
+}
+
+bool SelectPlayer(const std::string& playerId) {
+    // This guard also covers Anonymous mode, where there is no active attempt ID.
+    if (gSongInProgress) {
+        getLogger().warn("Player switching is blocked while a song is in progress");
+        return false;
+    }
+    if (!gTracker.selectPlayer(playerId)) {
+        getLogger().warn("Unknown player selection '{}'", playerId);
+        return false;
+    }
+    SaveSelectedPlayer();
+    getLogger().info("Active player changed to '{}'", playerId);
+    return true;
 }
 
 MAKE_HOOK_MATCH(
@@ -387,6 +457,7 @@ MAKE_HOOK_MATCH(
     float songTimeOffset
 ) {
     GameSongController_StartSong(self, songTimeOffset);
+    gSongInProgress = true;
     BeginActiveAttempt();
 }
 
@@ -401,6 +472,7 @@ MAKE_HOOK_MATCH(
 ) {
     FinishActiveAttempt(results);
     StandardLevelScenesTransitionSetupDataSO_Finish(self, results);
+    gSongInProgress = false;
 }
 
 void InstallGameplayHooks() {

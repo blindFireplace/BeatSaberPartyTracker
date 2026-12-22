@@ -6,7 +6,11 @@
 
 #include "bsml/shared/BSML.hpp"
 #include "bsml/shared/BSML/Components/ExternalComponents.hpp"
+#include "bsml/shared/BSML-Lite/Creation/Settings.hpp"
+#include "bsml/shared/BSML-Lite/Creation/Buttons.hpp"
+#include "bsml/shared/BSML-Lite/Creation/Layout.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
+#include "beatsaber-hook/shared/utils/typedefs-string.hpp"
 #include "TMPro/FontStyles.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
@@ -21,6 +25,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -43,15 +48,15 @@ struct DisplayRow {
     bool fullCombo{false};
 };
 
-constexpr std::size_t kSongMaxChars = 19;
+constexpr std::size_t kSongMaxChars = 26;
 constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 7.0f;
 constexpr float kTableWidth = 108.0f;
+constexpr float kPlayerPanelHeight = 8.0f;
+constexpr float kUpdateButtonWidth = 16.0f;
 
-// Bring Difficulty closer to Song; give the reclaimed width to Player.
-// Total table width remains 108 units.
 constexpr float kColumnWidths[8] = {
-    29.0f, 9.0f, 31.0f, 10.0f, 5.0f, 7.0f, 7.0f, 10.0f
+    44.0f, 8.0f, 15.0f, 10.0f, 6.0f, 8.0f, 6.0f, 6.0f
 };
 
 struct TableRowUI {
@@ -61,9 +66,7 @@ struct TableRowUI {
 
 std::vector<TableRowUI> gRowUIs;
 UnityEngine::Transform* gContentTransform = nullptr;
-UnityEngine::UI::Button* gPlayerButton = nullptr;
-std::size_t gFilterIndex = 0;
-std::vector<std::pair<std::string, std::string>> gPlayers;
+BSML::DropdownListSetting* gPlayerDropdown = nullptr;
 
 std::string Lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
@@ -107,11 +110,15 @@ std::string TruncateUtf8(const std::string& value, std::size_t maxChars) {
         const unsigned char c = static_cast<unsigned char>(value[bytes]);
         std::size_t length = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 :
                              (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
-        if (bytes + length > value.size()) length = 1;
+        if (bytes + length > value.size()) {
+            length = 1;
+        }
         bytes += length;
         ++chars;
     }
-    if (bytes >= value.size()) return value;
+    if (bytes >= value.size()) {
+        return value;
+    }
     return value.substr(0, bytes) + "...";
 }
 
@@ -123,6 +130,42 @@ std::string FormatScore(std::int64_t score) {
         digits.insert(pos - 3, " ");
     }
     return digits;
+}
+
+std::string SelectedPlayerName() {
+    const auto selected = partytracker_runtime::GetTracker().selectedPlayerId();
+    if (!selected) {
+        return "Hitomi";
+    }
+    for (const auto& player : partytracker_runtime::GetTracker().players()) {
+        if (player.first == *selected) {
+            return player.second;
+        }
+    }
+    return "Hitomi";
+}
+
+void OnPlayerSelected(StringW value) {
+    if (!value) {
+        return;
+    }
+    const std::string name = static_cast<std::string>(value);
+
+    std::string id;
+    if (name == "Hitomi") {
+        id = "hitomi";
+    } else if (name == "Roan1001") {
+        id = "roan1001";
+    } else if (name == "Anonymous") {
+        id = "anonymous";
+    } else {
+        getLogger().warn("Ignoring unexpected player dropdown value '{}'", name);
+        return;
+    }
+
+    if (!partytracker_runtime::SelectPlayer(id)) {
+        getLogger().warn("Could not apply player selection '{}'", name);
+    }
 }
 
 std::vector<DisplayRow> BuildRows() {
@@ -155,32 +198,38 @@ std::vector<DisplayRow> BuildRows() {
                 row.fullCombo = attempt.fullCombo.value_or(false);
             }
         }
-        // Abandoned and interrupted attempts intentionally do not affect wins/fails.
     }
 
     std::vector<DisplayRow> rows;
     rows.reserve(grouped.size());
-    for (auto& item : grouped) rows.push_back(std::move(item.second));
+    for (auto& item : grouped) {
+        rows.push_back(std::move(item.second));
+    }
 
     std::sort(rows.begin(), rows.end(), [](const DisplayRow& a, const DisplayRow& b) {
         const auto songA = Lower(a.songName);
         const auto songB = Lower(b.songName);
-        if (songA != songB) return songA < songB;
-        if (a.difficulty != b.difficulty) return a.difficulty < b.difficulty;
-        if (a.characteristic != b.characteristic) return a.characteristic < b.characteristic;
-        if (a.hasRecord != b.hasRecord) return a.hasRecord;
-        if (a.hasRecord && a.score != b.score) return a.score > b.score;
-        if (!a.hasRecord && a.fails != b.fails) return a.fails > b.fails;
+        if (songA != songB) {
+            return songA < songB;
+        }
+        if (a.difficulty != b.difficulty) {
+            return a.difficulty < b.difficulty;
+        }
+        if (a.characteristic != b.characteristic) {
+            return a.characteristic < b.characteristic;
+        }
+        if (a.hasRecord != b.hasRecord) {
+            return a.hasRecord;
+        }
+        if (a.hasRecord && a.score != b.score) {
+            return a.score > b.score;
+        }
+        if (!a.hasRecord && a.fails != b.fails) {
+            return a.fails > b.fails;
+        }
         return Lower(a.playerName) < Lower(b.playerName);
     });
     return rows;
-}
-
-std::string PlayerFilterLabel() {
-    if (gFilterIndex == 0) return "Player: All";
-    const auto index = gFilterIndex - 1;
-    if (index >= gPlayers.size()) return "Player: All";
-    return "Player: " + gPlayers[index].second;
 }
 
 std::vector<std::array<std::string, 8>> BuildVisibleRows() {
@@ -189,10 +238,9 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
     result.reserve(rows.size());
 
     for (const auto& row : rows) {
-        // Hide interrupted/abandoned-only entries (they otherwise appear as 0/0).
-        if (row.wins == 0 && row.fails == 0) continue;
-        if (gFilterIndex > 0 &&
-            row.playerId != gPlayers[gFilterIndex - 1].first) continue;
+        if (row.wins == 0 && row.fails == 0) {
+            continue;
+        }
 
         std::string song = row.songName;
         if (!row.characteristic.empty() &&
@@ -224,7 +272,9 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
 }
 
 void SetPreferredSize(UnityEngine::GameObject* object, float width, float height) {
-    if (!object) return;
+    if (!object) {
+        return;
+    }
     auto* element = object->AddComponent<UnityEngine::UI::LayoutElement*>();
     element->set_preferredWidth(width);
     element->set_preferredHeight(height);
@@ -243,100 +293,163 @@ void EnsureRowUI(std::size_t count) {
         rowLayout->set_childForceExpandWidth(false);
         rowLayout->set_childForceExpandHeight(false);
         rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
+        rowLayout->set_spacing(0.4f);
         SetPreferredSize(rowObject, kTableWidth, kRowHeight);
 
         for (std::size_t col = 0; col < 8; ++col) {
             auto* text = BSML::Lite::CreateText(
-                rowLayout->get_transform(),
-                "",
-                TMPro::FontStyles::Normal,
-                kFontSize,
+                rowLayout->get_transform(), "",
+                TMPro::FontStyles::Normal, kFontSize,
                 UnityEngine::Vector2{0.0f, 0.0f},
                 UnityEngine::Vector2{0.0f, 0.0f}
             );
             ui.cells[col] = text;
             SetPreferredSize(text->get_gameObject(), kColumnWidths[col], kRowHeight);
         }
-
         gRowUIs.push_back(ui);
     }
 }
 
 void RefreshTable() {
+    if (!gContentTransform) {
+        getLogger().warn("Cannot refresh table: ScrollView content is not initialized");
+        return;
+    }
+
     const auto rows = BuildVisibleRows();
     EnsureRowUI(rows.empty() ? 1 : rows.size());
 
     for (std::size_t i = 0; i < gRowUIs.size(); ++i) {
         const bool visible = i < (rows.empty() ? 1 : rows.size());
         auto& ui = gRowUIs[i];
-
-        if (ui.rowObject) ui.rowObject->SetActive(visible);
-        if (!visible) continue;
+        if (ui.rowObject) {
+            ui.rowObject->SetActive(visible);
+        }
+        if (!visible) {
+            continue;
+        }
 
         for (std::size_t col = 0; col < 8; ++col) {
             const std::string value = rows.empty()
                 ? (col == 0 ? "No attempts recorded" : "")
                 : rows[i][col];
-
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(value));
         }
     }
 
-    if (gPlayerButton) {
-        BSML::Lite::SetButtonText(
-            gPlayerButton,
-            il2cpp_utils::newcsstr(PlayerFilterLabel())
-        );
-    }
-}
-
-void CyclePlayerFilter() {
-    if (gPlayers.empty()) {
-        gFilterIndex = 0;
-    } else {
-        gFilterIndex = (gFilterIndex + 1) % (gPlayers.size() + 1);
-    }
-    RefreshTable();
+    getLogger().info("Table refreshed: {} visible rows, {} attempts",
+        rows.size(), partytracker_runtime::GetTracker().attempts().size());
 }
 
 void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
-    if (!self || !firstActivation) return;
-
-    gPlayers = partytracker_runtime::GetTracker().players();
-    gFilterIndex = 0;
-    gRowUIs.clear();
-
-    auto* container = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
-
-    // BSML initially insets the scroll viewport by 20 units vertically.
-    // Reducing that inset to 6 expands the visible viewport without changing
-    // row height or font size.
-    auto* externalComponents = container->GetComponent<BSML::ExternalComponents*>();
-    if (externalComponents) {
-        auto* scrollTransform = externalComponents->Get<UnityEngine::RectTransform*>();
-        if (scrollTransform)
-            scrollTransform->set_sizeDelta(UnityEngine::Vector2{0.0f, -6.0f});
+    if (!self) {
+        return;
     }
 
-    gContentTransform = container->get_transform();
+    if (firstActivation) {
+        gRowUIs.clear();
+        gContentTransform = nullptr;
 
-    auto* layout = container->GetComponent<UnityEngine::UI::HorizontalOrVerticalLayoutGroup*>();
-    if (layout) {
-        layout->set_childControlWidth(true);
-        layout->set_childControlHeight(false);
-        layout->set_childForceExpandWidth(false);
-        layout->set_childForceExpandHeight(false);
-        layout->set_childAlignment(UnityEngine::TextAnchor::UpperLeft);
+        // Header and ScrollView are siblings. The header is pinned to the top;
+        // the ScrollView fills every remaining vertical unit below it.
+        auto* header = BSML::Lite::CreateHorizontalLayoutGroup(self->get_transform());
+        header->set_childControlWidth(true);
+        header->set_childControlHeight(true);
+        header->set_childForceExpandWidth(false);
+        header->set_childForceExpandHeight(false);
+        header->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
+
+        auto* headerRect = header->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
+        if (headerRect) {
+            headerRect->set_anchorMin(UnityEngine::Vector2{0.0f, 1.0f});
+            headerRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
+            headerRect->set_pivot(UnityEngine::Vector2{0.5f, 1.0f});
+            headerRect->set_anchoredPosition(UnityEngine::Vector2{0.0f, 0.0f});
+            headerRect->set_sizeDelta(UnityEngine::Vector2{0.0f, kPlayerPanelHeight});
+        }
+        SetPreferredSize(header->get_gameObject(), kTableWidth, kPlayerPanelHeight);
+
+        static std::array<std::string_view, 3> playerOptions = {
+            "Hitomi", "Roan1001", "Anonymous"
+        };
+        gPlayerDropdown = BSML::Lite::CreateDropdown(
+            header->get_transform(),
+            "CURRENT PLAYER",
+            il2cpp_utils::newcsstr(SelectedPlayerName()),
+            playerOptions,
+            [](StringW value) { OnPlayerSelected(value); }
+        );
+        if (gPlayerDropdown) {
+            SetPreferredSize(
+                gPlayerDropdown->get_gameObject(),
+                kTableWidth - kUpdateButtonWidth - 2.0f,
+                kPlayerPanelHeight
+            );
+        }
+
+        auto* updateButton = BSML::Lite::CreateUIButton(
+            header->get_transform(),
+            "Update",
+            UnityEngine::Vector2{0.0f, 0.0f},
+            UnityEngine::Vector2{kUpdateButtonWidth, kPlayerPanelHeight},
+            []() { RefreshTable(); }
+        );
+        if (updateButton) {
+            BSML::Lite::SetButtonTextSize(updateButton, 2.2f);
+            SetPreferredSize(updateButton->get_gameObject(), kUpdateButtonWidth, kPlayerPanelHeight);
+        }
+
+        auto* content = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
+        auto* external = content
+            ? content->GetComponent<BSML::ExternalComponents*>()
+            : nullptr;
+
+        if (external) {
+            auto* scrollRect = external->Get<UnityEngine::RectTransform*>();
+            if (scrollRect) {
+                scrollRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
+                scrollRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
+                scrollRect->set_pivot(UnityEngine::Vector2{0.5f, 0.5f});
+                scrollRect->set_anchoredPosition(
+                    UnityEngine::Vector2{0.0f, -kPlayerPanelHeight * 0.5f}
+                );
+                scrollRect->set_sizeDelta(
+                    UnityEngine::Vector2{0.0f, -kPlayerPanelHeight}
+                );
+            }
+
+            auto* scrollLayoutElement = external->Get<UnityEngine::UI::LayoutElement*>();
+            if (scrollLayoutElement) {
+                scrollLayoutElement->set_minWidth(kTableWidth);
+                scrollLayoutElement->set_preferredWidth(kTableWidth);
+                scrollLayoutElement->set_minHeight(0.0f);
+                scrollLayoutElement->set_flexibleHeight(0.0f);
+            } else {
+                getLogger().error("ScrollView root LayoutElement was not found");
+            }
+        } else {
+            getLogger().error("ScrollView ExternalComponents were not found");
+        }
+
+        // The returned object is the inner content container used by ScrollView.
+        gContentTransform = content ? content->get_transform() : nullptr;
+        if (content) {
+            auto* contentLayout =
+                content->GetComponent<UnityEngine::UI::VerticalLayoutGroup*>();
+            if (contentLayout) {
+                contentLayout->set_childControlWidth(true);
+                contentLayout->set_childControlHeight(true);
+                contentLayout->set_childForceExpandWidth(false);
+                contentLayout->set_childForceExpandHeight(false);
+                contentLayout->set_childAlignment(UnityEngine::TextAnchor::UpperCenter);
+            } else {
+                getLogger().error("ScrollView content VerticalLayoutGroup was not found");
+            }
+        }
+        if (!gContentTransform) {
+            getLogger().error("ScrollView content transform was not created");
+        }
     }
-
-    gPlayerButton = BSML::Lite::CreateUIButton(
-        container->get_transform(),
-        il2cpp_utils::newcsstr(PlayerFilterLabel()),
-        "PracticeButton",
-        UnityEngine::Vector2{0.0f, 36.0f},
-        UnityEngine::Vector2{70.0f, 8.0f},
-        CyclePlayerFilter
-    );
 
     RefreshTable();
 }
