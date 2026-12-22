@@ -110,11 +110,15 @@ std::string TruncateUtf8(const std::string& value, std::size_t maxChars) {
         const unsigned char c = static_cast<unsigned char>(value[bytes]);
         std::size_t length = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 :
                              (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
-        if (bytes + length > value.size()) length = 1;
+        if (bytes + length > value.size()) {
+            length = 1;
+        }
         bytes += length;
         ++chars;
     }
-    if (bytes >= value.size()) return value;
+    if (bytes >= value.size()) {
+        return value;
+    }
     return value.substr(0, bytes) + "...";
 }
 
@@ -130,22 +134,31 @@ std::string FormatScore(std::int64_t score) {
 
 std::string SelectedPlayerName() {
     const auto selected = partytracker_runtime::GetTracker().selectedPlayerId();
-    if (!selected) return "Hitomi";
+    if (!selected) {
+        return "Hitomi";
+    }
     for (const auto& player : partytracker_runtime::GetTracker().players()) {
-        if (player.first == *selected) return player.second;
+        if (player.first == *selected) {
+            return player.second;
+        }
     }
     return "Hitomi";
 }
 
 void OnPlayerSelected(StringW value) {
-    if (!value) return;
+    if (!value) {
+        return;
+    }
     const std::string name = static_cast<std::string>(value);
 
     std::string id;
-    if (name == "Hitomi") id = "hitomi";
-    else if (name == "Roan1001") id = "roan1001";
-    else if (name == "Anonymous") id = "anonymous";
-    else {
+    if (name == "Hitomi") {
+        id = "hitomi";
+    } else if (name == "Roan1001") {
+        id = "roan1001";
+    } else if (name == "Anonymous") {
+        id = "anonymous";
+    } else {
         getLogger().warn("Ignoring unexpected player dropdown value '{}'", name);
         return;
     }
@@ -189,17 +202,31 @@ std::vector<DisplayRow> BuildRows() {
 
     std::vector<DisplayRow> rows;
     rows.reserve(grouped.size());
-    for (auto& item : grouped) rows.push_back(std::move(item.second));
+    for (auto& item : grouped) {
+        rows.push_back(std::move(item.second));
+    }
 
     std::sort(rows.begin(), rows.end(), [](const DisplayRow& a, const DisplayRow& b) {
         const auto songA = Lower(a.songName);
         const auto songB = Lower(b.songName);
-        if (songA != songB) return songA < songB;
-        if (a.difficulty != b.difficulty) return a.difficulty < b.difficulty;
-        if (a.characteristic != b.characteristic) return a.characteristic < b.characteristic;
-        if (a.hasRecord != b.hasRecord) return a.hasRecord;
-        if (a.hasRecord && a.score != b.score) return a.score > b.score;
-        if (!a.hasRecord && a.fails != b.fails) return a.fails > b.fails;
+        if (songA != songB) {
+            return songA < songB;
+        }
+        if (a.difficulty != b.difficulty) {
+            return a.difficulty < b.difficulty;
+        }
+        if (a.characteristic != b.characteristic) {
+            return a.characteristic < b.characteristic;
+        }
+        if (a.hasRecord != b.hasRecord) {
+            return a.hasRecord;
+        }
+        if (a.hasRecord && a.score != b.score) {
+            return a.score > b.score;
+        }
+        if (!a.hasRecord && a.fails != b.fails) {
+            return a.fails > b.fails;
+        }
         return Lower(a.playerName) < Lower(b.playerName);
     });
     return rows;
@@ -211,7 +238,9 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
     result.reserve(rows.size());
 
     for (const auto& row : rows) {
-        if (row.wins == 0 && row.fails == 0) continue;
+        if (row.wins == 0 && row.fails == 0) {
+            continue;
+        }
 
         std::string song = row.songName;
         if (!row.characteristic.empty() &&
@@ -243,7 +272,9 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
 }
 
 void SetPreferredSize(UnityEngine::GameObject* object, float width, float height) {
-    if (!object) return;
+    if (!object) {
+        return;
+    }
     auto* element = object->AddComponent<UnityEngine::UI::LayoutElement*>();
     element->set_preferredWidth(width);
     element->set_preferredHeight(height);
@@ -291,8 +322,12 @@ void RefreshTable() {
     for (std::size_t i = 0; i < gRowUIs.size(); ++i) {
         const bool visible = i < (rows.empty() ? 1 : rows.size());
         auto& ui = gRowUIs[i];
-        if (ui.rowObject) ui.rowObject->SetActive(visible);
-        if (!visible) continue;
+        if (ui.rowObject) {
+            ui.rowObject->SetActive(visible);
+        }
+        if (!visible) {
+            continue;
+        }
 
         for (std::size_t col = 0; col < 8; ++col) {
             const std::string value = rows.empty()
@@ -307,33 +342,31 @@ void RefreshTable() {
 }
 
 void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
-    if (!self) return;
+    if (!self) {
+        return;
+    }
 
     if (firstActivation) {
         gRowUIs.clear();
         gContentTransform = nullptr;
 
-        auto* rootLayout = BSML::Lite::CreateVerticalLayoutGroup(self->get_transform());
-        auto* rootRect = rootLayout->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
-        if (rootRect) {
-            rootRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
-            rootRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
-            rootRect->set_anchoredPosition(UnityEngine::Vector2{0.0f, 0.0f});
-            rootRect->set_sizeDelta(UnityEngine::Vector2{0.0f, 0.0f});
-        }
-
-        rootLayout->set_childControlWidth(true);
-        rootLayout->set_childControlHeight(true);
-        rootLayout->set_childForceExpandWidth(true);
-        rootLayout->set_childForceExpandHeight(false);
-        rootLayout->set_childAlignment(UnityEngine::TextAnchor::UpperCenter);
-
-        auto* header = BSML::Lite::CreateHorizontalLayoutGroup(rootLayout->get_transform());
+        // Header and ScrollView are siblings. The header is pinned to the top;
+        // the ScrollView fills every remaining vertical unit below it.
+        auto* header = BSML::Lite::CreateHorizontalLayoutGroup(self->get_transform());
         header->set_childControlWidth(true);
         header->set_childControlHeight(true);
         header->set_childForceExpandWidth(false);
         header->set_childForceExpandHeight(false);
         header->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
+
+        auto* headerRect = header->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
+        if (headerRect) {
+            headerRect->set_anchorMin(UnityEngine::Vector2{0.0f, 1.0f});
+            headerRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
+            headerRect->set_pivot(UnityEngine::Vector2{0.5f, 1.0f});
+            headerRect->set_anchoredPosition(UnityEngine::Vector2{0.0f, 0.0f});
+            headerRect->set_sizeDelta(UnityEngine::Vector2{0.0f, kPlayerPanelHeight});
+        }
         SetPreferredSize(header->get_gameObject(), kTableWidth, kPlayerPanelHeight);
 
         static std::array<std::string_view, 3> playerOptions = {
@@ -358,19 +391,15 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             header->get_transform(),
             "Update",
             UnityEngine::Vector2{0.0f, 0.0f},
-            UnityEngine::Vector2{kUpdateButtonWidth, 8.0f},
+            UnityEngine::Vector2{kUpdateButtonWidth, kPlayerPanelHeight},
             []() { RefreshTable(); }
         );
         if (updateButton) {
             BSML::Lite::SetButtonTextSize(updateButton, 2.2f);
-            SetPreferredSize(updateButton->get_gameObject(), kUpdateButtonWidth, 8.0f);
+            SetPreferredSize(updateButton->get_gameObject(), kUpdateButtonWidth, kPlayerPanelHeight);
         }
 
-        // CreateScrollableSettingsContainer returns the inner content container.
-        // Its ExternalComponents stores the actual ScrollView transform and the
-        // LayoutElement belonging to the ScrollView root. The parent layout must
-        // size that root element, not the returned inner content object.
-        auto* content = BSML::Lite::CreateScrollableSettingsContainer(rootLayout->get_transform());
+        auto* content = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
         auto* external = content
             ? content->GetComponent<BSML::ExternalComponents*>()
             : nullptr;
@@ -378,7 +407,15 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         if (external) {
             auto* scrollRect = external->Get<UnityEngine::RectTransform*>();
             if (scrollRect) {
-                scrollRect->set_sizeDelta(UnityEngine::Vector2{0.0f, -6.0f});
+                scrollRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
+                scrollRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
+                scrollRect->set_pivot(UnityEngine::Vector2{0.5f, 0.5f});
+                scrollRect->set_anchoredPosition(
+                    UnityEngine::Vector2{0.0f, -kPlayerPanelHeight * 0.5f}
+                );
+                scrollRect->set_sizeDelta(
+                    UnityEngine::Vector2{0.0f, -kPlayerPanelHeight}
+                );
             }
 
             auto* scrollLayoutElement = external->Get<UnityEngine::UI::LayoutElement*>();
@@ -386,7 +423,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
                 scrollLayoutElement->set_minWidth(kTableWidth);
                 scrollLayoutElement->set_preferredWidth(kTableWidth);
                 scrollLayoutElement->set_minHeight(0.0f);
-                scrollLayoutElement->set_flexibleHeight(1.0f);
+                scrollLayoutElement->set_flexibleHeight(0.0f);
             } else {
                 getLogger().error("ScrollView root LayoutElement was not found");
             }
@@ -394,13 +431,11 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             getLogger().error("ScrollView ExternalComponents were not found");
         }
 
-        // The returned object is the ScrollView's inner content container.
-        // Rows must be parented here so the ScrollView can measure and scroll them.
+        // The returned object is the inner content container used by ScrollView.
         gContentTransform = content ? content->get_transform() : nullptr;
         if (content) {
             auto* contentLayout =
                 content->GetComponent<UnityEngine::UI::VerticalLayoutGroup*>();
-
             if (contentLayout) {
                 contentLayout->set_childControlWidth(true);
                 contentLayout->set_childControlHeight(true);
@@ -411,8 +446,9 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
                 getLogger().error("ScrollView content VerticalLayoutGroup was not found");
             }
         }
-        if (!gContentTransform)
+        if (!gContentTransform) {
             getLogger().error("ScrollView content transform was not created");
+        }
     }
 
     RefreshTable();
