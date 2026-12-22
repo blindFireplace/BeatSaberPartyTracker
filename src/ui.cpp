@@ -7,6 +7,8 @@
 #include "bsml/shared/BSML.hpp"
 #include "bsml/shared/BSML/Components/ExternalComponents.hpp"
 #include "bsml/shared/BSML-Lite/Creation/Settings.hpp"
+#include "bsml/shared/BSML-Lite/Creation/Buttons.hpp"
+#include "bsml/shared/BSML-Lite/Creation/Layout.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-string.hpp"
 #include "TMPro/FontStyles.hpp"
@@ -51,6 +53,7 @@ constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 7.0f;
 constexpr float kTableWidth = 108.0f;
 constexpr float kPlayerPanelHeight = 12.0f;
+constexpr float kUpdateButtonWidth = 16.0f;
 
 // Bring Difficulty closer to Song; give the reclaimed width to Player.
 // Total table width remains 108 units.
@@ -304,46 +307,90 @@ void RefreshTable() {
 }
 
 void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
-    if (!self || !firstActivation) return;
+    if (!self) return;
 
-    gRowUIs.clear();
+    if (firstActivation) {
+        gRowUIs.clear();
 
-    auto* container = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
+        // The outer vertical layout keeps the player controls fixed above the ScrollView.
+        auto* rootLayout = BSML::Lite::CreateVerticalLayoutGroup(self->get_transform());
+        rootLayout->set_childControlWidth(true);
+        rootLayout->set_childControlHeight(true);
+        rootLayout->set_childForceExpandWidth(true);
+        rootLayout->set_childForceExpandHeight(false);
+        rootLayout->set_childAlignment(UnityEngine::TextAnchor::UpperCenter);
 
-    // BSML initially insets the scroll viewport by 20 units vertically.
-    // Reducing that inset to 6 expands the visible viewport without changing row height or font size.
-    auto* externalComponents = container->GetComponent<BSML::ExternalComponents*>();
-    if (externalComponents) {
-        auto* scrollTransform = externalComponents->Get<UnityEngine::RectTransform*>();
-        if (scrollTransform)
-            scrollTransform->set_sizeDelta(UnityEngine::Vector2{0.0f, -6.0f});
+        // Player selector and Update button share one non-scrollable row.
+        auto* header = BSML::Lite::CreateHorizontalLayoutGroup(rootLayout->get_transform());
+        header->set_childControlWidth(true);
+        header->set_childControlHeight(true);
+        header->set_childForceExpandWidth(false);
+        header->set_childForceExpandHeight(false);
+        header->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
+        SetPreferredSize(header->get_gameObject(), kTableWidth, kPlayerPanelHeight);
+
+        // Fixed roster. The dropdown is the only player control; the table always shows everyone.
+        static std::array<std::string_view, 3> playerOptions = {
+            "Hitomi", "Roan1001", "Anonymous"
+        };
+        gPlayerDropdown = BSML::Lite::CreateDropdown(
+            header->get_transform(),
+            "CURRENT PLAYER",
+            il2cpp_utils::newcsstr(SelectedPlayerName()),
+            playerOptions,
+            [](StringW value) { OnPlayerSelected(value); }
+        );
+        if (gPlayerDropdown) {
+            SetPreferredSize(
+                gPlayerDropdown->get_gameObject(),
+                kTableWidth - kUpdateButtonWidth - 2.0f,
+                kPlayerPanelHeight
+            );
+        }
+
+        auto* updateButton = BSML::Lite::CreateUIButton(
+            header->get_transform(),
+            "Update",
+            UnityEngine::Vector2{0.0f, 0.0f},
+            UnityEngine::Vector2{kUpdateButtonWidth, 8.0f},
+            []() { RefreshTable(); }
+        );
+        if (updateButton) {
+            BSML::Lite::SetButtonTextSize(updateButton, 2.2f);
+            SetPreferredSize(updateButton->get_gameObject(), kUpdateButtonWidth, 8.0f);
+        }
+
+        auto* container = BSML::Lite::CreateScrollableSettingsContainer(rootLayout->get_transform());
+
+        // Give the ScrollView the remaining vertical space below the fixed player row.
+        auto* containerLayoutElement = container->GetComponent<UnityEngine::UI::LayoutElement*>();
+        if (!containerLayoutElement)
+            containerLayoutElement = container->AddComponent<UnityEngine::UI::LayoutElement*>();
+        containerLayoutElement->set_preferredWidth(kTableWidth);
+        containerLayoutElement->set_flexibleHeight(1.0f);
+
+        // BSML initially insets the scroll viewport by 20 units vertically.
+        // Reducing that inset to 6 expands the visible viewport without changing row height or font size.
+        auto* externalComponents = container->GetComponent<BSML::ExternalComponents*>();
+        if (externalComponents) {
+            auto* scrollTransform = externalComponents->Get<UnityEngine::RectTransform*>();
+            if (scrollTransform)
+                scrollTransform->set_sizeDelta(UnityEngine::Vector2{0.0f, -6.0f});
+        }
+
+        auto* layout = container->GetComponent<UnityEngine::UI::HorizontalOrVerticalLayoutGroup*>();
+        if (layout) {
+            layout->set_childControlWidth(true);
+            layout->set_childControlHeight(false);
+            layout->set_childForceExpandWidth(false);
+            layout->set_childForceExpandHeight(false);
+            layout->set_childAlignment(UnityEngine::TextAnchor::UpperLeft);
+        }
+
+        gContentTransform = container->get_transform();
     }
 
-    auto* layout = container->GetComponent<UnityEngine::UI::HorizontalOrVerticalLayoutGroup*>();
-    if (layout) {
-        layout->set_childControlWidth(true);
-        layout->set_childControlHeight(false);
-        layout->set_childForceExpandWidth(false);
-        layout->set_childForceExpandHeight(false);
-        layout->set_childAlignment(UnityEngine::TextAnchor::UpperLeft);
-    }
-
-    // Fixed roster. The dropdown is the only player control; the table below always shows everyone.
-    static std::array<std::string_view, 3> playerOptions = {
-        "Hitomi", "Roan1001", "Anonymous"
-    };
-    gPlayerDropdown = BSML::Lite::CreateDropdown(
-        container->get_transform(),
-        "CURRENT PLAYER",
-        il2cpp_utils::newcsstr(SelectedPlayerName()),
-        playerOptions,
-        [](StringW value) { OnPlayerSelected(value); }
-    );
-    if (gPlayerDropdown) {
-        SetPreferredSize(gPlayerDropdown->get_gameObject(), kTableWidth, kPlayerPanelHeight);
-    }
-
-    gContentTransform = container->get_transform();
+    // Refresh on every activation, not only when BSML creates the tab for the first time.
     RefreshTable();
 }
 } // namespace
