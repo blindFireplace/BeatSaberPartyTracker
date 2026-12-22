@@ -56,7 +56,7 @@ constexpr float kPlayerPanelHeight = 8.0f;
 constexpr float kUpdateButtonWidth = 16.0f;
 
 constexpr float kColumnWidths[8] = {
-    39.0f, 8.0f, 20.0f, 10.0f, 6.0f, 8.0f, 6.0f, 6.0f
+    44.0f, 8.0f, 15.0f, 10.0f, 6.0f, 8.0f, 6.0f, 6.0f
 };
 
 struct TableRowUI {
@@ -293,7 +293,7 @@ void EnsureRowUI(std::size_t count) {
         rowLayout->set_childForceExpandWidth(false);
         rowLayout->set_childForceExpandHeight(false);
         rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
-        rowLayout->set_spacing(0.7f);
+        rowLayout->set_spacing(0.4f);
         SetPreferredSize(rowObject, kTableWidth, kRowHeight);
 
         for (std::size_t col = 0; col < 8; ++col) {
