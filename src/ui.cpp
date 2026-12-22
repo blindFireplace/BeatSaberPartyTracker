@@ -256,7 +256,7 @@ int SelectedPlayerIndex() {
     if (name == "Roan1001") {
         return 1;
     }
-    if (name == "Anonymous") {
+    if (name == "Anonymous" || name == "Guest") {
         return 2;
     }
     return 0;
@@ -274,7 +274,7 @@ void OnPlayerIndexChanged(float value) {
         "hitomi", "roan1001", "anonymous"
     };
     static constexpr const char* playerNames[] = {
-        "Hitomi", "Roan1001", "Anonymous"
+        "Hitomi", "Roan1001", "Guest"
     };
 
     if (!partytracker_runtime::SelectPlayer(playerIds[index])) {
@@ -559,7 +559,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         if (gPlayerIncrement) {
             gPlayerIncrement->formatter = [](float value) -> StringW {
                 static constexpr const char* names[] = {
-                    "Hitomi", "Roan1001", "Anonymous"
+                    "Hitomi", "Roan1001", "Guest"
                 };
                 const int index = std::clamp(static_cast<int>(std::round(value)), 0, 2);
                 return il2cpp_utils::newcsstr(names[index]);
