@@ -78,7 +78,8 @@ enum class SortMode {
     LastPlayed
 };
 
-SortMode gSortMode = SortMode::Alphabetical;\nstd::string gSongFilter;
+SortMode gSortMode = SortMode::Alphabetical;
+std::string gSongFilter;
 
 std::string Lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
