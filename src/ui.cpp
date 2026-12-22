@@ -6,7 +6,9 @@
 
 #include "bsml/shared/BSML.hpp"
 #include "bsml/shared/BSML/Components/ExternalComponents.hpp"
+#include "bsml/shared/BSML-Lite/Creation/Settings.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
+#include "beatsaber-hook/shared/utils/typedefs-string.hpp"
 #include "TMPro/FontStyles.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
@@ -21,6 +23,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -47,6 +50,7 @@ constexpr std::size_t kSongMaxChars = 19;
 constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 7.0f;
 constexpr float kTableWidth = 108.0f;
+constexpr float kPlayerPanelHeight = 12.0f;
 
 // Bring Difficulty closer to Song; give the reclaimed width to Player.
 // Total table width remains 108 units.
@@ -61,9 +65,7 @@ struct TableRowUI {
 
 std::vector<TableRowUI> gRowUIs;
 UnityEngine::Transform* gContentTransform = nullptr;
-UnityEngine::UI::Button* gPlayerButton = nullptr;
-std::size_t gFilterIndex = 0;
-std::vector<std::pair<std::string, std::string>> gPlayers;
+BSML::DropdownListSetting* gPlayerDropdown = nullptr;
 
 std::string Lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
@@ -125,6 +127,33 @@ std::string FormatScore(std::int64_t score) {
     return digits;
 }
 
+std::string SelectedPlayerName() {
+    const auto selected = partytracker_runtime::GetTracker().selectedPlayerId();
+    if (!selected) return "Hitomi";
+    for (const auto& player : partytracker_runtime::GetTracker().players()) {
+        if (player.first == *selected) return player.second;
+    }
+    return "Hitomi";
+}
+
+void OnPlayerSelected(StringW value) {
+    if (!value) return;
+    const std::string name = static_cast<std::string>(value);
+
+    std::string id;
+    if (name == "Hitomi") id = "hitomi";
+    else if (name == "Roan1001") id = "roan1001";
+    else if (name == "Anonymous") id = "anonymous";
+    else {
+        getLogger().warn("Ignoring unexpected player dropdown value '{}'", name);
+        return;
+    }
+
+    if (!partytracker_runtime::SelectPlayer(id)) {
+        getLogger().warn("Could not apply player selection '{}'", name);
+    }
+}
+
 std::vector<DisplayRow> BuildRows() {
     const auto& tracker = partytracker_runtime::GetTracker();
     std::map<std::pair<std::string, std::string>, DisplayRow> grouped;
@@ -176,13 +205,6 @@ std::vector<DisplayRow> BuildRows() {
     return rows;
 }
 
-std::string PlayerFilterLabel() {
-    if (gFilterIndex == 0) return "Player: All";
-    const auto index = gFilterIndex - 1;
-    if (index >= gPlayers.size()) return "Player: All";
-    return "Player: " + gPlayers[index].second;
-}
-
 std::vector<std::array<std::string, 8>> BuildVisibleRows() {
     std::vector<std::array<std::string, 8>> result;
     const auto rows = BuildRows();
@@ -191,8 +213,6 @@ std::vector<std::array<std::string, 8>> BuildVisibleRows() {
     for (const auto& row : rows) {
         // Hide interrupted/abandoned-only entries (they otherwise appear as 0/0).
         if (row.wins == 0 && row.fails == 0) continue;
-        if (gFilterIndex > 0 &&
-            row.playerId != gPlayers[gFilterIndex - 1].first) continue;
 
         std::string song = row.songName;
         if (!row.characteristic.empty() &&
@@ -281,44 +301,23 @@ void RefreshTable() {
             ui.cells[col]->set_text(il2cpp_utils::newcsstr(value));
         }
     }
-
-    if (gPlayerButton) {
-        BSML::Lite::SetButtonText(
-            gPlayerButton,
-            il2cpp_utils::newcsstr(PlayerFilterLabel())
-        );
-    }
-}
-
-void CyclePlayerFilter() {
-    if (gPlayers.empty()) {
-        gFilterIndex = 0;
-    } else {
-        gFilterIndex = (gFilterIndex + 1) % (gPlayers.size() + 1);
-    }
-    RefreshTable();
 }
 
 void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
     if (!self || !firstActivation) return;
 
-    gPlayers = partytracker_runtime::GetTracker().players();
-    gFilterIndex = 0;
     gRowUIs.clear();
 
     auto* container = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
 
     // BSML initially insets the scroll viewport by 20 units vertically.
-    // Reducing that inset to 6 expands the visible viewport without changing
-    // row height or font size.
+    // Reducing that inset to 6 expands the visible viewport without changing row height or font size.
     auto* externalComponents = container->GetComponent<BSML::ExternalComponents*>();
     if (externalComponents) {
         auto* scrollTransform = externalComponents->Get<UnityEngine::RectTransform*>();
         if (scrollTransform)
             scrollTransform->set_sizeDelta(UnityEngine::Vector2{0.0f, -6.0f});
     }
-
-    gContentTransform = container->get_transform();
 
     auto* layout = container->GetComponent<UnityEngine::UI::HorizontalOrVerticalLayoutGroup*>();
     if (layout) {
@@ -329,15 +328,22 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         layout->set_childAlignment(UnityEngine::TextAnchor::UpperLeft);
     }
 
-    gPlayerButton = BSML::Lite::CreateUIButton(
+    // Fixed roster. The dropdown is the only player control; the table below always shows everyone.
+    static constexpr std::array<std::string_view, 3> playerOptions = {
+        "Hitomi", "Roan1001", "Anonymous"
+    };
+    gPlayerDropdown = BSML::Lite::CreateDropdown(
         container->get_transform(),
-        il2cpp_utils::newcsstr(PlayerFilterLabel()),
-        "PracticeButton",
-        UnityEngine::Vector2{0.0f, 36.0f},
-        UnityEngine::Vector2{70.0f, 8.0f},
-        CyclePlayerFilter
+        "CURRENT PLAYER",
+        il2cpp_utils::newcsstr(SelectedPlayerName()),
+        playerOptions,
+        [](StringW value) { OnPlayerSelected(value); }
     );
+    if (gPlayerDropdown) {
+        SetPreferredSize(gPlayerDropdown->get_gameObject(), kTableWidth, kPlayerPanelHeight);
+    }
 
+    gContentTransform = container->get_transform();
     RefreshTable();
 }
 } // namespace
