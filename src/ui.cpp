@@ -329,7 +329,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
     }
 
     // Fixed roster. The dropdown is the only player control; the table below always shows everyone.
-    static constexpr std::array<std::string_view, 3> playerOptions = {
+    static std::array<std::string_view, 3> playerOptions = {
         "Hitomi", "Roan1001", "Anonymous"
     };
     gPlayerDropdown = BSML::Lite::CreateDropdown(
