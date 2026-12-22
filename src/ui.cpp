@@ -48,15 +48,15 @@ struct DisplayRow {
     bool fullCombo{false};
 };
 
-constexpr std::size_t kSongMaxChars = 19;
+constexpr std::size_t kSongMaxChars = 26;
 constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 7.0f;
 constexpr float kTableWidth = 108.0f;
-constexpr float kPlayerPanelHeight = 12.0f;
+constexpr float kPlayerPanelHeight = 8.0f;
 constexpr float kUpdateButtonWidth = 16.0f;
 
 constexpr float kColumnWidths[8] = {
-    29.0f, 9.0f, 31.0f, 10.0f, 5.0f, 7.0f, 7.0f, 10.0f
+    39.0f, 8.0f, 20.0f, 10.0f, 6.0f, 8.0f, 6.0f, 6.0f
 };
 
 struct TableRowUI {
@@ -262,6 +262,7 @@ void EnsureRowUI(std::size_t count) {
         rowLayout->set_childForceExpandWidth(false);
         rowLayout->set_childForceExpandHeight(false);
         rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
+        rowLayout->set_spacing(0.7f);
         SetPreferredSize(rowObject, kTableWidth, kRowHeight);
 
         for (std::size_t col = 0; col < 8; ++col) {
