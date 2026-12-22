@@ -57,7 +57,7 @@ constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 5.8f;
 constexpr float kTableWidth = 108.0f;
 constexpr float kPlayerPanelHeight = 8.0f;
-constexpr float kUpdateButtonWidth = 8.0f;
+constexpr float kUpdateButtonWidth = 7.0f;
 
 constexpr float kColumnWidths[9] = {
     39.0f, 7.0f, 13.0f, 10.0f, 5.0f, 8.0f, 5.0f, 6.0f, 10.0f
@@ -85,6 +85,24 @@ std::string Lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return value;
+}
+
+std::string NormalizeSearchText(const std::string& value) {
+    std::string result;
+    result.reserve(value.size());
+
+    for (unsigned char c : value) {
+        if (c < 0x80) {
+            if (std::isalnum(c)) {
+                result.push_back(static_cast<char>(std::tolower(c)));
+            }
+        } else {
+            // Preserve UTF-8 bytes so non-Latin names remain searchable.
+            result.push_back(static_cast<char>(c));
+        }
+    }
+
+    return result;
 }
 
 std::string DifficultyName(int value) {
@@ -359,14 +377,16 @@ std::vector<DisplayRow> BuildRows() {
 std::vector<std::array<std::string, 9>> BuildVisibleRows() {
     std::vector<std::array<std::string, 9>> result;
     const auto rows = BuildRows();
+    const std::string normalizedFilter = NormalizeSearchText(gSongFilter);
     result.reserve(rows.size());
 
     for (const auto& row : rows) {
         if (row.totalAttempts == 0) {
             continue;
         }
-        if (!gSongFilter.empty() &&
-            Lower(row.songName).find(Lower(gSongFilter)) == std::string::npos) {
+
+        if (!normalizedFilter.empty() &&
+            NormalizeSearchText(row.songName).find(normalizedFilter) == std::string::npos) {
             continue;
         }
 
@@ -500,6 +520,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         header->set_childForceExpandWidth(false);
         header->set_childForceExpandHeight(false);
         header->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
+        header->set_spacing(0.8f);
 
         auto* headerRect = header->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
         if (headerRect) {
@@ -514,9 +535,21 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         static std::array<std::string_view, 3> playerOptions = {
             "Hitomi", "Roan1001", "Anonymous"
         };
-        gPlayerDropdown = BSML::Lite::CreateDropdown(
+        auto* playerLabel = BSML::Lite::CreateText(
             header->get_transform(),
             "PLAYER",
+            TMPro::FontStyles::Normal,
+            kFontSize,
+            UnityEngine::Vector2{0.0f, 0.0f},
+            UnityEngine::Vector2{0.0f, 0.0f}
+        );
+        if (playerLabel) {
+            SetPreferredSize(playerLabel->get_gameObject(), 9.0f, kPlayerPanelHeight);
+        }
+
+        gPlayerDropdown = BSML::Lite::CreateDropdown(
+            header->get_transform(),
+            "",
             il2cpp_utils::newcsstr(SelectedPlayerName()),
             playerOptions,
             [](StringW value) { OnPlayerSelected(value); }
@@ -524,9 +557,23 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         if (gPlayerDropdown) {
             SetPreferredSize(
                 gPlayerDropdown->get_gameObject(),
-                27.0f,
+                18.0f,
                 kPlayerPanelHeight
             );
+        }
+
+        // A small dedicated gap keeps the player selector visually separate
+        // from the song search field.
+        auto* playerSearchGap = BSML::Lite::CreateText(
+            header->get_transform(),
+            "",
+            TMPro::FontStyles::Normal,
+            kFontSize,
+            UnityEngine::Vector2{0.0f, 0.0f},
+            UnityEngine::Vector2{0.0f, 0.0f}
+        );
+        if (playerSearchGap) {
+            SetPreferredSize(playerSearchGap->get_gameObject(), 4.0f, kPlayerPanelHeight);
         }
 
         auto* songSearch = BSML::Lite::CreateStringSetting(
@@ -536,7 +583,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             [](StringW value) { OnSongFilterChanged(value); }
         );
         if (songSearch) {
-            SetPreferredSize(songSearch->get_gameObject(), 45.0f, kPlayerPanelHeight);
+            SetPreferredSize(songSearch->get_gameObject(), 34.0f, kPlayerPanelHeight);
         }
 
         static std::array<std::string_view, 2> sortOptions = {
@@ -552,7 +599,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         if (sortDropdown) {
             SetPreferredSize(
                 sortDropdown->get_gameObject(),
-                18.0f,
+                13.0f,
                 kPlayerPanelHeight
             );
         }
