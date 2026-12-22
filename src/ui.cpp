@@ -57,7 +57,6 @@ constexpr float kFontSize = 2.6f;
 constexpr float kRowHeight = 5.8f;
 constexpr float kTableWidth = 108.0f;
 constexpr float kPlayerPanelHeight = 8.0f;
-constexpr float kUpdateButtonWidth = 7.0f;
 
 constexpr float kColumnWidths[9] = {
     39.0f, 7.0f, 13.0f, 10.0f, 5.0f, 8.0f, 5.0f, 6.0f, 10.0f
@@ -622,18 +621,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             gSortIncrement->UpdateState();
             // Sorting has a short label, so keep this control narrower.
             SetPreferredSize(gSortIncrement->get_gameObject(), 13.0f, kPlayerPanelHeight);
-        }
-
-        auto* updateButton = BSML::Lite::CreateUIButton(
-            header->get_transform(),
-            "↻",
-            UnityEngine::Vector2{0.0f, 0.0f},
-            UnityEngine::Vector2{kUpdateButtonWidth, kPlayerPanelHeight},
-            []() { RefreshTable(); }
-        );
-        if (updateButton) {
-            BSML::Lite::SetButtonTextSize(updateButton, 3.4f);
-            SetPreferredSize(updateButton->get_gameObject(), kUpdateButtonWidth, kPlayerPanelHeight);
         }
 
         auto* content = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
