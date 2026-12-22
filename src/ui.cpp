@@ -566,14 +566,8 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
                 return il2cpp_utils::newcsstr(names[index]);
             };
             gPlayerIncrement->UpdateState();
-            SetFlexibleWidth(gPlayerIncrement->get_gameObject(), 20.0f, 20.0f);
-            auto* playerLayout =
-                gPlayerIncrement->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
-            if (playerLayout) {
-                playerLayout->set_minHeight(kPlayerPanelHeight);
-                playerLayout->set_preferredHeight(kPlayerPanelHeight);
-                playerLayout->set_flexibleHeight(0.0f);
-            }
+            // Keep the player selector compact; only the search field expands.
+            SetPreferredSize(gPlayerIncrement->get_gameObject(), 18.0f, kPlayerPanelHeight);
         }
 
         // A small dedicated gap keeps the player selector visually separate
@@ -597,7 +591,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             [](StringW value) { OnSongFilterChanged(value); }
         );
         if (songSearch) {
-            // Search, player and sort controls share the available width equally.
+            // The search field fills the space left by the fixed-width controls.
             SetFlexibleWidth(songSearch->get_gameObject(), 20.0f, 20.0f);
             auto* searchLayout = songSearch->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
             if (searchLayout) {
@@ -626,14 +620,8 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
                 );
             };
             gSortIncrement->UpdateState();
-            SetFlexibleWidth(gSortIncrement->get_gameObject(), 20.0f, 20.0f);
-            auto* sortLayout =
-                gSortIncrement->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
-            if (sortLayout) {
-                sortLayout->set_minHeight(kPlayerPanelHeight);
-                sortLayout->set_preferredHeight(kPlayerPanelHeight);
-                sortLayout->set_flexibleHeight(0.0f);
-            }
+            // Sorting has a short label, so keep this control narrower.
+            SetPreferredSize(gSortIncrement->get_gameObject(), 13.0f, kPlayerPanelHeight);
         }
 
         auto* updateButton = BSML::Lite::CreateUIButton(
