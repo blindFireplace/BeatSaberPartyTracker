@@ -70,8 +70,7 @@ struct TableRowUI {
 
 std::vector<TableRowUI> gRowUIs;
 UnityEngine::Transform* gContentTransform = nullptr;
-BSML::IncrementSetting* gPlayerIncrement = nullptr;
-BSML::IncrementSetting* gSortIncrement = nullptr;
+BSML::DropdownListSetting* gPlayerDropdown = nullptr;
 
 enum class SortMode {
     Alphabetical,
@@ -262,23 +261,44 @@ int SelectedPlayerIndex() {
     return 0;
 }
 
-void OnSortIndexChanged(float value) {
-    const int index = std::clamp(static_cast<int>(std::round(value)), 0, 1);
-    gSortMode = index == 0 ? SortMode::Alphabetical : SortMode::LastPlayed;
+void OnSortSelected(StringW value) {
+    if (!value) {
+        return;
+    }
+
+    const std::string mode = static_cast<std::string>(value);
+    if (mode == "A-Z") {
+        gSortMode = SortMode::Alphabetical;
+    } else if (mode == "Latest") {
+        gSortMode = SortMode::LastPlayed;
+    } else {
+        getLogger().warn("Ignoring unexpected sort mode '{}'", mode);
+        return;
+    }
+
     RefreshTable();
 }
 
-void OnPlayerIndexChanged(float value) {
-    const int index = std::clamp(static_cast<int>(std::round(value)), 0, 2);
-    static constexpr const char* playerIds[] = {
-        "hitomi", "roan1001", "anonymous"
-    };
-    static constexpr const char* playerNames[] = {
-        "Hitomi", "Roan1001", "Guest"
-    };
+void OnPlayerSelected(StringW value) {
+    if (!value) {
+        return;
+    }
 
-    if (!partytracker_runtime::SelectPlayer(playerIds[index])) {
-        getLogger().warn("Could not apply player selection '{}'", playerNames[index]);
+    const std::string name = static_cast<std::string>(value);
+    std::string id;
+    if (name == "Hitomi") {
+        id = "hitomi";
+    } else if (name == "Roan1001") {
+        id = "roan1001";
+    } else if (name == "Guest") {
+        id = "anonymous";
+    } else {
+        getLogger().warn("Ignoring unexpected player dropdown value '{}'", name);
+        return;
+    }
+
+    if (!partytracker_runtime::SelectPlayer(id)) {
+        getLogger().warn("Could not apply player selection '{}'", name);
     }
 }
 
@@ -543,34 +563,22 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         }
         SetPreferredSize(header->get_gameObject(), kTableWidth, kPlayerPanelHeight);
 
-        // IncrementSetting stores a numeric index; the formatter displays the
-        // corresponding player name. All three header fields use flexible width.
-        const float playerIndex = static_cast<float>(SelectedPlayerIndex());
-        gPlayerIncrement = BSML::Lite::CreateIncrementSetting(
+        // Fixed-width dropdowns keep the search field from overlapping them.
+        static std::array<std::string_view, 3> playerOptions = {
+            "Hitomi", "Roan1001", "Guest"
+        };
+        gPlayerDropdown = BSML::Lite::CreateDropdown(
             header->get_transform(),
             "",
-            0,
-            1.0f,
-            playerIndex,
-            0.0f,
-            2.0f,
-            [](float value) { OnPlayerIndexChanged(value); }
+            il2cpp_utils::newcsstr(SelectedPlayerName() == "Anonymous" ? "Guest" : SelectedPlayerName()),
+            playerOptions,
+            [](StringW value) { OnPlayerSelected(value); }
         );
-        if (gPlayerIncrement) {
-            gPlayerIncrement->formatter = [](float value) -> StringW {
-                static constexpr const char* names[] = {
-                    "Hitomi", "Roan1001", "Guest"
-                };
-                const int index = std::clamp(static_cast<int>(std::round(value)), 0, 2);
-                return il2cpp_utils::newcsstr(names[index]);
-            };
-            gPlayerIncrement->UpdateState();
-            // Keep the player selector compact; only the search field expands.
-            SetPreferredSize(gPlayerIncrement->get_gameObject(), 18.0f, kPlayerPanelHeight);
+        if (gPlayerDropdown) {
+            SetPreferredSize(gPlayerDropdown->get_gameObject(), 18.0f, kPlayerPanelHeight);
         }
 
-        // A small dedicated gap keeps the player selector visually separate
-        // from the song search field.
+        // Keep a small visual gap between the player selector and search.
         auto* playerSearchGap = BSML::Lite::CreateText(
             header->get_transform(),
             "",
@@ -590,7 +598,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             [](StringW value) { OnSongFilterChanged(value); }
         );
         if (songSearch) {
-            // The search field fills the space left by the fixed-width controls.
+            // Search expands only into the space left between fixed controls.
             SetFlexibleWidth(songSearch->get_gameObject(), 20.0f, 20.0f);
             auto* searchLayout = songSearch->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
             if (searchLayout) {
@@ -600,27 +608,19 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             }
         }
 
-        const float sortIndex =
-            gSortMode == SortMode::Alphabetical ? 0.0f : 1.0f;
-        gSortIncrement = BSML::Lite::CreateIncrementSetting(
+        static std::array<std::string_view, 2> sortOptions = {
+            "A-Z", "Latest"
+        };
+        const char* selectedSort = gSortMode == SortMode::Alphabetical ? "A-Z" : "Latest";
+        auto* sortDropdown = BSML::Lite::CreateDropdown(
             header->get_transform(),
             "",
-            0,
-            1.0f,
-            sortIndex,
-            0.0f,
-            1.0f,
-            [](float value) { OnSortIndexChanged(value); }
+            il2cpp_utils::newcsstr(selectedSort),
+            sortOptions,
+            [](StringW value) { OnSortSelected(value); }
         );
-        if (gSortIncrement) {
-            gSortIncrement->formatter = [](float value) -> StringW {
-                return il2cpp_utils::newcsstr(
-                    std::round(value) < 0.5f ? "A-Z" : "Latest"
-                );
-            };
-            gSortIncrement->UpdateState();
-            // Sorting has a short label, so keep this control narrower.
-            SetPreferredSize(gSortIncrement->get_gameObject(), 13.0f, kPlayerPanelHeight);
+        if (sortDropdown) {
+            SetPreferredSize(sortDropdown->get_gameObject(), 13.0f, kPlayerPanelHeight);
         }
 
         auto* content = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
