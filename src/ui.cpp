@@ -432,15 +432,36 @@ std::vector<std::array<std::string, 9>> BuildVisibleRows() {
     return result;
 }
 
-void SetPreferredSize(UnityEngine::GameObject* object, float width, float height) {
+UnityEngine::UI::LayoutElement* GetOrAddLayoutElement(UnityEngine::GameObject* object) {
     if (!object) {
+        return nullptr;
+    }
+
+    auto* element = object->GetComponent<UnityEngine::UI::LayoutElement*>();
+    return element ? element : object->AddComponent<UnityEngine::UI::LayoutElement*>();
+}
+
+void SetPreferredSize(UnityEngine::GameObject* object, float width, float height) {
+    auto* element = GetOrAddLayoutElement(object);
+    if (!element) {
         return;
     }
-    auto* element = object->AddComponent<UnityEngine::UI::LayoutElement*>();
     element->set_preferredWidth(width);
     element->set_preferredHeight(height);
     element->set_minWidth(width);
     element->set_minHeight(height);
+    element->set_flexibleWidth(0.0f);
+    element->set_flexibleHeight(0.0f);
+}
+
+void SetFlexibleWidth(UnityEngine::GameObject* object, float minWidth, float preferredWidth) {
+    auto* element = GetOrAddLayoutElement(object);
+    if (!element) {
+        return;
+    }
+    element->set_minWidth(minWidth);
+    element->set_preferredWidth(preferredWidth);
+    element->set_flexibleWidth(1.0f);
 }
 
 void EnsureRowUI(std::size_t count) {
@@ -583,7 +604,15 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             [](StringW value) { OnSongFilterChanged(value); }
         );
         if (songSearch) {
-            SetPreferredSize(songSearch->get_gameObject(), 34.0f, kPlayerPanelHeight);
+            // The search field takes all remaining header width. Fixed-width
+            // controls on either side keep their compact, predictable sizes.
+            SetFlexibleWidth(songSearch->get_gameObject(), 20.0f, 20.0f);
+            auto* searchLayout = songSearch->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
+            if (searchLayout) {
+                searchLayout->set_minHeight(kPlayerPanelHeight);
+                searchLayout->set_preferredHeight(kPlayerPanelHeight);
+                searchLayout->set_flexibleHeight(0.0f);
+            }
         }
 
         static std::array<std::string_view, 2> sortOptions = {
