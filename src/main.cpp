@@ -5,6 +5,7 @@
 #include "scotland2/shared/loader.hpp"
 #include "scotland2/shared/modloader.h"
 #include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
+#include "custom-types/shared/register.hpp"
 #include "bsml/shared/BSML.hpp"
 
 namespace {
@@ -19,6 +20,7 @@ MOD_EXPORT_FUNC void setup(CModInfo& info) {
 
 MOD_EXPORT_FUNC void load() {
     il2cpp_functions::Init();
+    custom_types::Register::AutoRegister();
 
     getLogger().info("Initializing local attempt tracker");
     partytracker_runtime::InitializeTracker();
