@@ -141,3 +141,7 @@ void partytracker_ui::TableRowData::Apply(BSML::CustomCellTableCell* cell) {
     ConfigureCellLayout(cell);
     UpdateCellValues(cell, values);
 }
+
+void partytracker_ui::TableRowData::Select(BSML::CustomCellTableCell* cell) {
+    // Reserved for future song selection in the main menu.
+}

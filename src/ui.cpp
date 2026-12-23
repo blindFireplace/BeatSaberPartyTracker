@@ -605,7 +605,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
 
         if (gTableData) {
             gTableData->cellSize = kRowHeight;
-            gTableData->clickableCells = false;
+            gTableData->clickableCells = true;
             gTableData->reuseIdentifier = il2cpp_utils::newcsstr("PartyTrackerTableRow");
             gTableData->bsmlString =
                 "<horizontal tags='row-layout'>"
