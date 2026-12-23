@@ -637,11 +637,12 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             // place it directly below the fixed header.
             auto* listRect = gTableData->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
             if (listRect) {
-                listRect->set_anchorMin(UnityEngine::Vector2{0.5f, 1.0f});
-                listRect->set_anchorMax(UnityEngine::Vector2{0.5f, 1.0f});
+                listRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
+                listRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
                 listRect->set_pivot(UnityEngine::Vector2{0.5f, 1.0f});
-                listRect->set_anchoredPosition(UnityEngine::Vector2{0.0f, -kPlayerPanelHeight});
-                listRect->set_sizeDelta(UnityEngine::Vector2{kTableWidth, 64.0f});
+
+                listRect->set_offsetMin(UnityEngine::Vector2{0.0f, 0.0f});
+                listRect->set_offsetMax(UnityEngine::Vector2{0.0f, -kPlayerPanelHeight});
             }
 
             // Attach the same page buttons and vertical indicator used by
