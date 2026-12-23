@@ -447,6 +447,10 @@ MAKE_HOOK_MATCH(
 ) {
     GameplayCoreInstaller_InstallBindings(self);
     CapturePendingSong(self);
+    partytracker_runtime::scene_diagnostics::ScanFromTransform(
+        self ? self->get_transform() : nullptr,
+        "gameplay_core_installer"
+    );
 }
 
 MAKE_HOOK_MATCH(
@@ -480,6 +484,7 @@ void InstallGameplayHooks() {
     INSTALL_HOOK(getLogger(), GameSongController_StartSong);
     INSTALL_HOOK(getLogger(), StandardLevelScenesTransitionSetupDataSO_Finish);
     getLogger().info("Gameplay hooks installed");
+   partytracker_runtime::scene_diagnostics::InstallHooks();
 }
 
 const partytracker::Tracker& GetTracker() noexcept {

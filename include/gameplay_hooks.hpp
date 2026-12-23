@@ -2,6 +2,8 @@
 
 #include "tracker.hpp"
 #include <string>
+#include "scene_diagnostics.hpp"
+
 
 namespace partytracker_runtime {
 void InitializeTracker();
