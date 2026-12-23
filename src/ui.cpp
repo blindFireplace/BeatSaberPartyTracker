@@ -577,7 +577,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
 
         auto* songSearch = BSML::Lite::CreateStringSetting(
             header->get_transform(),
-            "",
+            il2cpp_utils::newcsstr("Search"),
             il2cpp_utils::newcsstr(""),
             [](StringW value) { OnSongFilterChanged(value); }
         );
