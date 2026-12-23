@@ -655,8 +655,8 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
 
                 scrollBar->set_anchorMin(UnityEngine::Vector2{1.0f, 0.0f});
                 scrollBar->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
-                scrollBar->set_offsetMin(UnityEngine::Vector2{0.0f, 0.0f});
-                scrollBar->set_offsetMax(UnityEngine::Vector2{8.0f, 0.0f});
+                scrollBar->set_offsetMin(UnityEngine::Vector2{-2.5f, 0.0f});
+                scrollBar->set_offsetMax(UnityEngine::Vector2{0.0f, 0.0f});
             } else {
                 getLogger().warn("Could not create CustomCellList scrollbar template");
             }
