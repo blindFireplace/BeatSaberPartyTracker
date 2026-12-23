@@ -535,7 +535,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         header->set_childForceExpandWidth(false);
         header->set_childForceExpandHeight(false);
         header->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
-        header->set_spacing(0.8f);
+        header->set_spacing(0.35f);
 
         auto* headerRect = header->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
         if (headerRect) {
@@ -560,19 +560,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         );
         if (gPlayerDropdown) {
             SetPreferredSize(gPlayerDropdown->get_gameObject(), 18.0f, kPlayerPanelHeight);
-        }
-
-        // Keep a small visual gap between the player selector and search.
-        auto* playerSearchGap = BSML::Lite::CreateText(
-            header->get_transform(),
-            "",
-            TMPro::FontStyles::Normal,
-            kFontSize,
-            UnityEngine::Vector2{0.0f, 0.0f},
-            UnityEngine::Vector2{0.0f, 0.0f}
-        );
-        if (playerSearchGap) {
-            SetPreferredSize(playerSearchGap->get_gameObject(), 4.0f, kPlayerPanelHeight);
         }
 
         auto* songSearch = BSML::Lite::CreateStringSetting(
