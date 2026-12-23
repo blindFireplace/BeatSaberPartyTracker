@@ -478,15 +478,33 @@ void RefreshTable() {
     const auto rows = BuildVisibleRows();
     auto data = ListW<System::Object*>::New();
 
+    // il2cpp_utils::New<T>() returns std::optional<T>. Unwrap it only
+    // after checking both the optional and the resulting IL2CPP pointer.
+    const auto createRow = []() -> TableRowData* {
+        auto created = il2cpp_utils::New<TableRowData*>();
+        if (!created || !*created) {
+            return nullptr;
+        }
+        return *created;
+    };
+
     if (rows.empty()) {
-        auto* emptyRow = il2cpp_utils::New<TableRowData*>();
+        auto* emptyRow = createRow();
+        if (!emptyRow) {
+            getLogger().error("Could not allocate empty CustomCellList row");
+            return;
+        }
         emptyRow->values[0] = "No attempts recorded";
-        data->Add(emptyRow);
+        data->Add(static_cast<System::Object*>(emptyRow));
     } else {
         for (const auto& values : rows) {
-            auto* row = il2cpp_utils::New<TableRowData*>();
+            auto* row = createRow();
+            if (!row) {
+                getLogger().error("Could not allocate CustomCellList row; keeping previous table data");
+                return;
+            }
             row->values = values;
-            data->Add(row);
+            data->Add(static_cast<System::Object*>(row));
         }
     }
 
