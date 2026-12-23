@@ -3,9 +3,12 @@
 #include "gameplay_hooks.hpp"
 #include "tracker.hpp"
 #include "main.hpp"
+#include "table_row_data.hpp"
 
 #include "bsml/shared/BSML.hpp"
 #include "bsml/shared/BSML/Components/ExternalComponents.hpp"
+#include "bsml/shared/BSML/Components/CustomCellListTableData.hpp"
+#include "bsml/shared/BSML-Lite/Creation/Lists.hpp"
 #include "bsml/shared/BSML-Lite/Creation/Settings.hpp"
 #include "bsml/shared/BSML-Lite/Creation/Buttons.hpp"
 #include "bsml/shared/BSML-Lite/Creation/Layout.hpp"
@@ -15,6 +18,15 @@
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/HorizontalOrVerticalLayoutGroup.hpp"
+#include "HMUI/TableView.hpp"
+#include "HMUI/ScrollView.hpp"
+#include "HMUI/TextPageScrollView.hpp"
+#include "HMUI/VerticalScrollIndicator.hpp"
+#include "UnityEngine/Object.hpp"
+#include "UnityEngine/Resources.hpp"
+#include "GlobalNamespace/EulaDisplayViewController.hpp"
+#include "System/Collections/Generic/List_1.hpp"
+#include "System/Object.hpp"
 
 #include <algorithm>
 #include <array>
@@ -58,18 +70,7 @@ constexpr float kRowHeight = 5.8f;
 constexpr float kTableWidth = 108.0f;
 constexpr float kPlayerPanelHeight = 8.0f;
 
-constexpr float kColumnWidths[9] = {
-    39.0f, 7.0f, 13.0f, 10.0f, 5.0f, 8.0f, 5.0f, 6.0f, 10.0f
-};
-constexpr float kTimeFontSize = 1.8f;
-
-struct TableRowUI {
-    UnityEngine::GameObject* rowObject{nullptr};
-    HMUI::CurvedTextMeshPro* cells[9]{};
-};
-
-std::vector<TableRowUI> gRowUIs;
-UnityEngine::Transform* gContentTransform = nullptr;
+BSML::CustomCellListTableData* gTableData = nullptr;
 BSML::DropdownListSetting* gPlayerDropdown = nullptr;
 
 enum class SortMode {
@@ -474,61 +475,47 @@ void SetFlexibleWidth(UnityEngine::GameObject* object, float minWidth, float pre
     element->set_flexibleWidth(1.0f);
 }
 
-void EnsureRowUI(std::size_t count) {
-    while (gRowUIs.size() < count) {
-        TableRowUI ui;
-        auto* rowLayout = BSML::Lite::CreateHorizontalLayoutGroup(gContentTransform);
-        UnityEngine::GameObject* rowObject = rowLayout->get_gameObject();
-        ui.rowObject = rowObject;
-        rowLayout->set_childControlWidth(true);
-        rowLayout->set_childControlHeight(true);
-        rowLayout->set_childForceExpandWidth(false);
-        rowLayout->set_childForceExpandHeight(false);
-        rowLayout->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
-        rowLayout->set_spacing(0.3f);
-        SetPreferredSize(rowObject, kTableWidth, kRowHeight);
-
-        for (std::size_t col = 0; col < 9; ++col) {
-            const float fontSize = col == 8 ? kTimeFontSize : kFontSize;
-            auto* text = BSML::Lite::CreateText(
-                rowLayout->get_transform(), "",
-                TMPro::FontStyles::Normal, fontSize,
-                UnityEngine::Vector2{0.0f, 0.0f},
-                UnityEngine::Vector2{0.0f, 0.0f}
-            );
-            ui.cells[col] = text;
-            SetPreferredSize(text->get_gameObject(), kColumnWidths[col], kRowHeight);
-        }
-        gRowUIs.push_back(ui);
-    }
-}
-
 void RefreshTable() {
-    if (!gContentTransform) {
-        getLogger().warn("Cannot refresh table: ScrollView content is not initialized");
+    if (!gTableData || !gTableData->tableView) {
+        getLogger().warn("Cannot refresh table: CustomCellListTableData is not initialized");
         return;
     }
 
     const auto rows = BuildVisibleRows();
-    EnsureRowUI(rows.empty() ? 1 : rows.size());
+    auto data = ListW<System::Object*>::New();
 
-    for (std::size_t i = 0; i < gRowUIs.size(); ++i) {
-        const bool visible = i < (rows.empty() ? 1 : rows.size());
-        auto& ui = gRowUIs[i];
-        if (ui.rowObject) {
-            ui.rowObject->SetActive(visible);
+    // il2cpp_utils::New<T>() returns std::optional<T>. Unwrap it only
+    // after checking both the optional and the resulting IL2CPP pointer.
+    const auto createRow = []() -> TableRowData* {
+        auto created = il2cpp_utils::New<TableRowData*>();
+        if (!created || !*created) {
+            return nullptr;
         }
-        if (!visible) {
-            continue;
-        }
+        return *created;
+    };
 
-        for (std::size_t col = 0; col < 9; ++col) {
-            const std::string value = rows.empty()
-                ? (col == 0 ? "No attempts recorded" : "")
-                : rows[i][col];
-            ui.cells[col]->set_text(il2cpp_utils::newcsstr(value));
+    if (rows.empty()) {
+        auto* emptyRow = createRow();
+        if (!emptyRow) {
+            getLogger().error("Could not allocate empty CustomCellList row");
+            return;
+        }
+        emptyRow->values[0] = "No attempts recorded";
+        data->Add(static_cast<System::Object*>(emptyRow));
+    } else {
+        for (const auto& values : rows) {
+            auto* row = createRow();
+            if (!row) {
+                getLogger().error("Could not allocate CustomCellList row; keeping previous table data");
+                return;
+            }
+            row->values = values;
+            data->Add(static_cast<System::Object*>(row));
         }
     }
+
+    gTableData->data = data;
+    gTableData->tableView->ReloadData();
 
     getLogger().info("Table refreshed: {} visible rows, {} attempts",
         rows.size(), partytracker_runtime::GetTracker().attempts().size());
@@ -540,9 +527,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
     }
 
     if (firstActivation) {
-        gRowUIs.clear();
-        gContentTransform = nullptr;
-
         // Header and ScrollView are siblings. The header is pinned to the top;
         // the ScrollView fills every remaining vertical unit below it.
         auto* header = BSML::Lite::CreateHorizontalLayoutGroup(self->get_transform());
@@ -551,7 +535,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
         header->set_childForceExpandWidth(false);
         header->set_childForceExpandHeight(false);
         header->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
-        header->set_spacing(0.8f);
+        header->set_spacing(0.35f);
 
         auto* headerRect = header->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
         if (headerRect) {
@@ -574,32 +558,14 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             playerOptions,
             [](StringW value) { OnPlayerSelected(value); }
         );
-        if (gPlayerDropdown) {
-            SetPreferredSize(gPlayerDropdown->get_gameObject(), 18.0f, kPlayerPanelHeight);
-        }
-
-        // Keep a small visual gap between the player selector and search.
-        auto* playerSearchGap = BSML::Lite::CreateText(
-            header->get_transform(),
-            "",
-            TMPro::FontStyles::Normal,
-            kFontSize,
-            UnityEngine::Vector2{0.0f, 0.0f},
-            UnityEngine::Vector2{0.0f, 0.0f}
-        );
-        if (playerSearchGap) {
-            SetPreferredSize(playerSearchGap->get_gameObject(), 4.0f, kPlayerPanelHeight);
-        }
 
         auto* songSearch = BSML::Lite::CreateStringSetting(
             header->get_transform(),
-            "",
+            il2cpp_utils::newcsstr("Search"),
             il2cpp_utils::newcsstr(""),
             [](StringW value) { OnSongFilterChanged(value); }
         );
         if (songSearch) {
-            // Search expands only into the space left between fixed controls.
-            SetFlexibleWidth(songSearch->get_gameObject(), 20.0f, 20.0f);
             auto* searchLayout = songSearch->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
             if (searchLayout) {
                 searchLayout->set_minHeight(kPlayerPanelHeight);
@@ -619,59 +585,75 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             sortOptions,
             [](StringW value) { OnSortSelected(value); }
         );
-        if (sortDropdown) {
-            SetPreferredSize(sortDropdown->get_gameObject(), 13.0f, kPlayerPanelHeight);
-        }
 
-        auto* content = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
-        auto* external = content
-            ? content->GetComponent<BSML::ExternalComponents*>()
-            : nullptr;
+        // CustomCellListTableData owns the TableView and its ScrollView.
+        // Each data item represents one complete nine-column table row.
+        gTableData = BSML::Lite::CreateCustomSourceList<BSML::CustomCellListTableData*>(
+            self->get_transform(),
+            UnityEngine::Vector2{0.0f, -kPlayerPanelHeight * 0.5f},
+            UnityEngine::Vector2{kTableWidth, 72.0f},
+            nullptr
+        );
 
-        if (external) {
-            auto* scrollRect = external->Get<UnityEngine::RectTransform*>();
-            if (scrollRect) {
-                scrollRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
-                scrollRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
-                scrollRect->set_pivot(UnityEngine::Vector2{0.5f, 0.5f});
-                scrollRect->set_anchoredPosition(
-                    UnityEngine::Vector2{0.0f, -kPlayerPanelHeight * 0.5f}
-                );
-                scrollRect->set_sizeDelta(
-                    UnityEngine::Vector2{0.0f, -kPlayerPanelHeight}
-                );
+        if (gTableData) {
+            gTableData->cellSize = kRowHeight;
+            gTableData->clickableCells = true;
+            gTableData->reuseIdentifier = il2cpp_utils::newcsstr("PartyTrackerTableRow");
+            gTableData->bsmlString =
+                "<horizontal tags='row-layout'>"
+                "<text tags='cell0'/>"
+                "<text tags='cell1'/>"
+                "<text tags='cell2'/>"
+                "<text tags='cell3'/>"
+                "<text tags='cell4'/>"
+                "<text tags='cell5'/>"
+                "<text tags='cell6'/>"
+                "<text tags='cell7'/>"
+                "<text tags='cell8'/>"
+                "</horizontal>";
+
+            // Keep the TableView viewport at the full width of the tab and
+            // place it directly below the fixed header.
+            auto* listRect = gTableData->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
+            if (listRect) {
+                listRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
+                listRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
+                listRect->set_pivot(UnityEngine::Vector2{0.5f, 1.0f});
+
+                listRect->set_offsetMin(UnityEngine::Vector2{0.0f, 0.0f});
+                listRect->set_offsetMax(UnityEngine::Vector2{0.0f, -kPlayerPanelHeight});
             }
 
-            auto* scrollLayoutElement = external->Get<UnityEngine::UI::LayoutElement*>();
-            if (scrollLayoutElement) {
-                scrollLayoutElement->set_minWidth(kTableWidth);
-                scrollLayoutElement->set_preferredWidth(kTableWidth);
-                scrollLayoutElement->set_minHeight(0.0f);
-                scrollLayoutElement->set_flexibleHeight(0.0f);
+            // Attach the same page buttons and vertical indicator used by
+            // BSML's built-in show-scrollbar option for CustomCellListTableData.
+            auto eulaController = UnityEngine::Resources::FindObjectsOfTypeAll<
+                GlobalNamespace::EulaDisplayViewController*
+            >()->First();
+            auto pageTemplate = UnityEngine::Object::Instantiate(
+                eulaController->_textPageScrollView, gTableData->get_transform(), false
+            );
+            if (pageTemplate) {
+                auto scrollView = gTableData->tableView->scrollView;
+                auto pageUpButton = pageTemplate->_pageUpButton;
+                auto pageDownButton = pageTemplate->_pageDownButton;
+                auto scrollIndicator = pageTemplate->_verticalScrollIndicator;
+                auto scrollBar = scrollIndicator->transform->parent.cast<UnityEngine::RectTransform>();
+
+                scrollView->_pageUpButton = pageUpButton;
+                scrollView->_pageDownButton = pageDownButton;
+                scrollView->_verticalScrollIndicator = scrollIndicator;
+                scrollBar->SetParent(gTableData->get_transform());
+                UnityEngine::Object::Destroy(pageTemplate->get_gameObject());
+
+                scrollBar->set_anchorMin(UnityEngine::Vector2{1.0f, 0.0f});
+                scrollBar->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
+                scrollBar->set_offsetMin(UnityEngine::Vector2{-5.5f, 0.0f});
+                scrollBar->set_offsetMax(UnityEngine::Vector2{-3.0f, 0.0f});
             } else {
-                getLogger().error("ScrollView root LayoutElement was not found");
+                getLogger().warn("Could not create CustomCellList scrollbar template");
             }
         } else {
-            getLogger().error("ScrollView ExternalComponents were not found");
-        }
-
-        // The returned object is the inner content container used by ScrollView.
-        gContentTransform = content ? content->get_transform() : nullptr;
-        if (content) {
-            auto* contentLayout =
-                content->GetComponent<UnityEngine::UI::VerticalLayoutGroup*>();
-            if (contentLayout) {
-                contentLayout->set_childControlWidth(true);
-                contentLayout->set_childControlHeight(true);
-                contentLayout->set_childForceExpandWidth(false);
-                contentLayout->set_childForceExpandHeight(false);
-                contentLayout->set_childAlignment(UnityEngine::TextAnchor::UpperCenter);
-            } else {
-                getLogger().error("ScrollView content VerticalLayoutGroup was not found");
-            }
-        }
-        if (!gContentTransform) {
-            getLogger().error("ScrollView content transform was not created");
+            getLogger().error("Could not create CustomCellListTableData");
         }
     }
 
