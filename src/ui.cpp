@@ -558,9 +558,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             playerOptions,
             [](StringW value) { OnPlayerSelected(value); }
         );
-        if (gPlayerDropdown) {
-            SetPreferredSize(gPlayerDropdown->get_gameObject(), 18.0f, kPlayerPanelHeight);
-        }
 
         auto* songSearch = BSML::Lite::CreateStringSetting(
             header->get_transform(),
@@ -569,7 +566,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             [](StringW value) { OnSongFilterChanged(value); }
         );
         if (songSearch) {
-            SetPreferredSize(songSearch->get_gameObject(), 70.0f, kPlayerPanelHeight);
             auto* searchLayout = songSearch->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
             if (searchLayout) {
                 searchLayout->set_minHeight(kPlayerPanelHeight);
@@ -589,9 +585,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             sortOptions,
             [](StringW value) { OnSortSelected(value); }
         );
-        if (sortDropdown) {
-            SetPreferredSize(sortDropdown->get_gameObject(), 13.0f, kPlayerPanelHeight);
-        }
 
         // CustomCellListTableData owns the TableView and its ScrollView.
         // Each data item represents one complete nine-column table row.
