@@ -60,24 +60,6 @@ void ConfigureCellLayout(BSML::CustomCellTableCell* cell) {
             rowRect->set_pivot({0.0f, 0.5f});
             rowRect->set_sizeDelta({0.0f, kRowHeight});
         }
-
-        const auto hoverObjects = cell->parserParams->GetObjectsWithTag("hovered");
-        if (!hoverObjects.empty()) {
-            auto* hoverObject = hoverObjects.front();
-
-            auto* hoverElement = GetOrAddLayoutElement(hoverObject);
-            if (hoverElement) {
-                hoverElement->set_ignoreLayout(true);
-            }
-
-            auto* hoverRect = hoverObject->GetComponent<UnityEngine::RectTransform*>();
-            if (hoverRect) {
-                hoverRect->set_anchorMin({0.0f, 0.0f});
-                hoverRect->set_anchorMax({1.0f, 1.0f});
-                hoverRect->set_offsetMin({0.0f, 0.0f});
-                hoverRect->set_offsetMax({0.0f, 0.0f});
-            }
-        }
     }
 
     // Component/layout setup is performed only once when this cell is created.
@@ -143,5 +125,5 @@ void partytracker_ui::TableRowData::Apply(BSML::CustomCellTableCell* cell) {
 }
 
 void partytracker_ui::TableRowData::Select(BSML::CustomCellTableCell* cell) {
-    // Reserved for future song selection in the main menu.
+    // Intentionally empty: song navigation will be added later.
 }

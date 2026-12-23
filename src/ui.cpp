@@ -609,7 +609,6 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             gTableData->reuseIdentifier = il2cpp_utils::newcsstr("PartyTrackerTableRow");
             gTableData->bsmlString =
                 "<horizontal tags='row-layout'>"
-                "<bg bg='round-rect-panel' tags='hovered'/>"
                 "<text tags='cell0'/>"
                 "<text tags='cell1'/>"
                 "<text tags='cell2'/>"
