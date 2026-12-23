@@ -52,7 +52,7 @@ std::string BuildPath(UnityEngine::Transform* transform) {
     auto* current = transform;
 
     while (current && static_cast<int>(parts.size()) < kMaxPathDepth) {
-        auto* gameObject = current->get_gameObject();
+        auto gameObject = current->get_gameObject();
         if (gameObject) {
             auto name = ToUtf8(gameObject->get_name());
             parts.push_back(name.empty() ? "<unnamed>" : name);
@@ -94,7 +94,7 @@ void ScanTree(UnityEngine::Transform* root, const char* stage) {
 
         ++visited;
 
-        auto* gameObject = transform->get_gameObject();
+        auto gameObject = transform->get_gameObject();
         const std::string name = gameObject ? ToUtf8(gameObject->get_name()) : "<no-gameobject>";
         const bool shouldLog = node.depth <= 1 || IsInterestingName(name);
 
@@ -114,7 +114,7 @@ void ScanTree(UnityEngine::Transform* root, const char* stage) {
 
         const int childCount = transform->get_childCount();
         for (int i = childCount - 1; i >= 0; --i) {
-            auto* child = transform->GetChild(i);
+            auto child = transform->GetChild(i);
             if (child) pending.push_back({child, node.depth + 1});
         }
     }
@@ -167,7 +167,7 @@ void ScanFromTransform(UnityEngine::Transform* transform, const char* stage) {
         ++parentSteps;
     }
 
-    auto* rootObject = root->get_gameObject();
+    auto rootObject = root->get_gameObject();
     getLogger().info(
         "[SceneDiag][{}] scan started from '{}' (parentSteps={})",
         stage ? stage : "unknown",
