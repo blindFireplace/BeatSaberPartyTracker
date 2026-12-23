@@ -1,7 +1,7 @@
 #pragma once
 
 #include "custom-types/shared/macros.hpp"
-#include "BSML/Components/CustomCellTableCell.hpp"
+#include "BSML/Components/CustomCellListTableData.hpp"
 #include "System/Object.hpp"
 
 #include <array>
