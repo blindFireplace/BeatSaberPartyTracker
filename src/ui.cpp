@@ -569,8 +569,7 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
             [](StringW value) { OnSongFilterChanged(value); }
         );
         if (songSearch) {
-            // Search expands only into the space left between fixed controls.
-            SetFlexibleWidth(songSearch->get_gameObject(), 20.0f, 20.0f);
+            SetPreferredSize(songSearch->get_gameObject(), 70.0f, kPlayerPanelHeight);
             auto* searchLayout = songSearch->get_gameObject()->GetComponent<UnityEngine::UI::LayoutElement*>();
             if (searchLayout) {
                 searchLayout->set_minHeight(kPlayerPanelHeight);
@@ -655,8 +654,8 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
 
                 scrollBar->set_anchorMin(UnityEngine::Vector2{1.0f, 0.0f});
                 scrollBar->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
-                scrollBar->set_offsetMin(UnityEngine::Vector2{-2.5f, 0.0f});
-                scrollBar->set_offsetMax(UnityEngine::Vector2{0.0f, 0.0f});
++               scrollBar->set_offsetMin(UnityEngine::Vector2{-5.5f, 0.0f});
++               scrollBar->set_offsetMax(UnityEngine::Vector2{-3.0f, 0.0f});
             } else {
                 getLogger().warn("Could not create CustomCellList scrollbar template");
             }
