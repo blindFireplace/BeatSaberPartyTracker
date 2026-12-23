@@ -60,13 +60,20 @@ void partytracker_ui::TableRowData::Apply(BSML::CustomCellTableCell* cell) {
         if (rowElement) {
             rowElement->set_minWidth(kTableWidth);
             rowElement->set_preferredWidth(kTableWidth);
-            rowElement->set_flexibleWidth(0.0f);
+            // Let the row occupy the entire TableView cell instead of keeping
+            // the template's smaller default width.
+            rowElement->set_flexibleWidth(1.0f);
             rowElement->set_minHeight(kRowHeight);
             rowElement->set_preferredHeight(kRowHeight);
             rowElement->set_flexibleHeight(0.0f);
         }
         auto* rowRect = rowObject->GetComponent<UnityEngine::RectTransform*>();
-        if (rowRect) rowRect->set_sizeDelta({kTableWidth, kRowHeight});
+        if (rowRect) {
+            rowRect->set_anchorMin({0.0f, 0.0f});
+            rowRect->set_anchorMax({1.0f, 1.0f});
+            rowRect->set_pivot({0.0f, 0.5f});
+            rowRect->set_sizeDelta({0.0f, kRowHeight});
+        }
     }
 
     for (std::size_t i = 0; i < values.size(); ++i) {

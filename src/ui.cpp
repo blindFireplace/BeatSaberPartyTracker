@@ -19,6 +19,12 @@
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/HorizontalOrVerticalLayoutGroup.hpp"
 #include "HMUI/TableView.hpp"
+#include "HMUI/ScrollView.hpp"
+#include "HMUI/TextPageScrollView.hpp"
+#include "HMUI/VerticalScrollIndicator.hpp"
+#include "UnityEngine/Object.hpp"
+#include "UnityEngine/Resources.hpp"
+#include "GlobalNamespace/EulaDisplayViewController.hpp"
 #include "System/Collections/Generic/List_1.hpp"
 #include "System/Object.hpp"
 
@@ -627,13 +633,44 @@ void DidActivate(UnityEngine::GameObject* self, bool firstActivation) {
                 "<text tags='cell8'/>"
                 "</horizontal>";
 
+            // Keep the TableView viewport at the full width of the tab and
+            // place it directly below the fixed header.
             auto* listRect = gTableData->get_gameObject()->GetComponent<UnityEngine::RectTransform*>();
             if (listRect) {
-                listRect->set_anchorMin(UnityEngine::Vector2{0.0f, 0.0f});
-                listRect->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
-                listRect->set_pivot(UnityEngine::Vector2{0.5f, 0.5f});
-                listRect->set_anchoredPosition(UnityEngine::Vector2{0.0f, -kPlayerPanelHeight * 0.5f});
-                listRect->set_sizeDelta(UnityEngine::Vector2{0.0f, -kPlayerPanelHeight});
+                listRect->set_anchorMin(UnityEngine::Vector2{0.5f, 1.0f});
+                listRect->set_anchorMax(UnityEngine::Vector2{0.5f, 1.0f});
+                listRect->set_pivot(UnityEngine::Vector2{0.5f, 1.0f});
+                listRect->set_anchoredPosition(UnityEngine::Vector2{0.0f, -kPlayerPanelHeight});
+                listRect->set_sizeDelta(UnityEngine::Vector2{kTableWidth, 64.0f});
+            }
+
+            // Attach the same page buttons and vertical indicator used by
+            // BSML's built-in show-scrollbar option for CustomCellListTableData.
+            auto eulaController = UnityEngine::Resources::FindObjectsOfTypeAll<
+                GlobalNamespace::EulaDisplayViewController*
+            >()->First();
+            auto pageTemplate = UnityEngine::Object::Instantiate(
+                eulaController->_textPageScrollView, gTableData->get_transform(), false
+            );
+            if (pageTemplate) {
+                auto scrollView = gTableData->tableView->scrollView;
+                auto pageUpButton = pageTemplate->_pageUpButton;
+                auto pageDownButton = pageTemplate->_pageDownButton;
+                auto scrollIndicator = pageTemplate->_verticalScrollIndicator;
+                auto scrollBar = scrollIndicator->transform->parent.cast<UnityEngine::RectTransform>();
+
+                scrollView->_pageUpButton = pageUpButton;
+                scrollView->_pageDownButton = pageDownButton;
+                scrollView->_verticalScrollIndicator = scrollIndicator;
+                scrollBar->SetParent(gTableData->get_transform());
+                UnityEngine::Object::Destroy(pageTemplate->get_gameObject());
+
+                scrollBar->set_anchorMin(UnityEngine::Vector2{1.0f, 0.0f});
+                scrollBar->set_anchorMax(UnityEngine::Vector2{1.0f, 1.0f});
+                scrollBar->set_offsetMin(UnityEngine::Vector2{0.0f, 0.0f});
+                scrollBar->set_offsetMax(UnityEngine::Vector2{8.0f, 0.0f});
+            } else {
+                getLogger().warn("Could not create CustomCellList scrollbar template");
             }
         } else {
             getLogger().error("Could not create CustomCellListTableData");
