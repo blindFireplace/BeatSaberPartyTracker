@@ -8,6 +8,7 @@
 #include "beatsaber-hook/shared/utils/typedefs-string.hpp"
 
 #include <array>
+#include <string>
 
 DEFINE_TYPE(partytracker_ui, TableRowData);
 
@@ -25,22 +26,8 @@ UnityEngine::UI::LayoutElement* GetOrAddLayoutElement(UnityEngine::GameObject* o
     auto* element = object->GetComponent<UnityEngine::UI::LayoutElement*>();
     return element ? element : object->AddComponent<UnityEngine::UI::LayoutElement*>();
 }
-}
 
-void partytracker_ui::TableRowData::ctor() {
-    INVOKE_BASE_CTOR(classof(System::Object*));
-    INVOKE_CTOR();
-}
-
-void partytracker_ui::TableRowData::Setup(BSML::CustomCellTableCell* cell) {
-    Apply(cell);
-}
-
-void partytracker_ui::TableRowData::Reused(BSML::CustomCellTableCell* cell) {
-    Apply(cell);
-}
-
-void partytracker_ui::TableRowData::Apply(BSML::CustomCellTableCell* cell) {
+void ConfigureCellLayout(BSML::CustomCellTableCell* cell) {
     if (!cell || !cell->parserParams) return;
 
     const auto rowObjects = cell->parserParams->GetObjectsWithTag("row-layout");
@@ -60,13 +47,12 @@ void partytracker_ui::TableRowData::Apply(BSML::CustomCellTableCell* cell) {
         if (rowElement) {
             rowElement->set_minWidth(kTableWidth);
             rowElement->set_preferredWidth(kTableWidth);
-            // Let the row occupy the entire TableView cell instead of keeping
-            // the template's smaller default width.
             rowElement->set_flexibleWidth(1.0f);
             rowElement->set_minHeight(kRowHeight);
             rowElement->set_preferredHeight(kRowHeight);
             rowElement->set_flexibleHeight(0.0f);
         }
+
         auto* rowRect = rowObject->GetComponent<UnityEngine::RectTransform*>();
         if (rowRect) {
             rowRect->set_anchorMin({0.0f, 0.0f});
@@ -76,16 +62,16 @@ void partytracker_ui::TableRowData::Apply(BSML::CustomCellTableCell* cell) {
         }
     }
 
-    for (std::size_t i = 0; i < values.size(); ++i) {
+    // Component/layout setup is performed only once when this cell is created.
+    for (std::size_t i = 0; i < 9; ++i) {
         const auto objects = cell->parserParams->GetObjectsWithTag("cell" + std::to_string(i));
         if (objects.empty()) continue;
 
         auto* object = objects.front();
         auto* text = object->GetComponent<HMUI::CurvedTextMeshPro*>();
-        if (!text) continue;
-
-        text->set_fontSize(i == 8 ? kTimeFontSize : kFontSize);
-        text->set_text(il2cpp_utils::newcsstr(values[i]));
+        if (text) {
+            text->set_fontSize(i == 8 ? kTimeFontSize : kFontSize);
+        }
 
         auto* element = GetOrAddLayoutElement(object);
         if (element) {
@@ -97,4 +83,43 @@ void partytracker_ui::TableRowData::Apply(BSML::CustomCellTableCell* cell) {
             element->set_flexibleHeight(0.0f);
         }
     }
+}
+
+void UpdateCellValues(
+    BSML::CustomCellTableCell* cell,
+    const std::array<std::string, 9>& values
+) {
+    if (!cell || !cell->parserParams) return;
+
+    // Reused cells only receive new text. Their layout and components stay intact.
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const auto objects = cell->parserParams->GetObjectsWithTag("cell" + std::to_string(i));
+        if (objects.empty()) continue;
+
+        auto* text = objects.front()->GetComponent<HMUI::CurvedTextMeshPro*>();
+        if (!text) continue;
+
+        text->set_text(il2cpp_utils::newcsstr(values[i]));
+    }
+}
+}
+
+void partytracker_ui::TableRowData::ctor() {
+    INVOKE_BASE_CTOR(classof(System::Object*));
+    INVOKE_CTOR();
+}
+
+void partytracker_ui::TableRowData::Setup(BSML::CustomCellTableCell* cell) {
+    ConfigureCellLayout(cell);
+    UpdateCellValues(cell, values);
+}
+
+void partytracker_ui::TableRowData::Reused(BSML::CustomCellTableCell* cell) {
+    UpdateCellValues(cell, values);
+}
+
+// Retained as a convenience for any existing internal call sites.
+void partytracker_ui::TableRowData::Apply(BSML::CustomCellTableCell* cell) {
+    ConfigureCellLayout(cell);
+    UpdateCellValues(cell, values);
 }
